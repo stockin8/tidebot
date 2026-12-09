@@ -1,0 +1,67 @@
+# 每個交易日自動抓取盤後資料，資料有變動才提交；
+# Cloudflare Pages 連結這個儲存庫後，收到新提交就會自動重新部署網站。
+name: 盤後資料更新
+
+on:
+  schedule:
+    # GitHub 排程使用 UTC 時間（台北時間 = UTC + 8），實際執行可能延遲幾分鐘到半小時
+    - cron: "30 10 * * 1-5"   # 台北 18:30：第一次嘗試，資料齊全才發布
+    - cron: "30 14 * * 1-5"   # 台北 22:30：第二次嘗試（融資融券通常此時已公布）
+    - cron: "40 23 * * 1-5"   # 隔天台北 07:40：最後一次，資料不齊也發布並在網站標示
+  workflow_dispatch:
+    inputs:
+      allow_partial:
+        description: "資料不齊也發布"
+        type: boolean
+        default: false
+      force:
+        description: "同一天也重新產生"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 抓取盤後資料
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+          ALLOW_PARTIAL: ${{ (github.event.schedule == '40 23 * * 1-5' || inputs.allow_partial) && '1' || '0' }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: |
+          set +e
+          python pipeline/fetch_market.py
+          code=$?
+          set -e
+          # 0＝完成或不需更新；3＝資料源尚未更新齊全（不算失敗，等下一次排程）
+          if [ "$code" -eq 3 ]; then echo "::notice::資料源尚未更新齊全，這次不發布"; exit 0; fi
+          exit "$code"
+
+      - name: 提交資料更新
+        run: |
+          paths="web/data pipeline/cache pipeline/history"
+          if [ -z "$(git status --porcelain -- $paths)" ]; then
+            echo "資料沒有變動，不需要提交。"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $paths
+          day=$(python -c "import json; m=json.load(open('web/data/market.json', encoding='utf-8')); print(m['date'] + ('' if m.get('complete', True) else '（部分資料）'))")
+          git commit -m "資料更新：${day} 盤後"
+          git push
