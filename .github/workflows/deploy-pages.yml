@@ -30,6 +30,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      # GitHub Pages 會讓瀏覽器快取 CSS／JS 約 10 分鐘；網址加上版本號，新版一發佈就會重新下載
+      - name: 加上資源版本號
+        run: |
+          v=$(git rev-parse --short HEAD)
+          sed -i -E "s#(assets/(styles\.css|app\.js))\"#\1?v=${v}\"#g" web/index.html
+          grep -nE "assets/(styles\.css|app\.js)" web/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
