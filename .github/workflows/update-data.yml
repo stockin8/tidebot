@@ -1,5 +1,6 @@
 # 每個交易日自動抓取盤後資料，資料有變動才提交；
-# Cloudflare Pages 連結這個儲存庫後，收到新提交就會自動重新部署網站。
+# 資料有變動時，接著呼叫「發佈網站」更新 GitHub Pages。
+# （機器人推送的提交不會觸發其他流程，所以要在這裡直接串接。）
 name: 盤後資料更新
 
 on:
@@ -30,6 +31,8 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -53,10 +56,12 @@ jobs:
           exit "$code"
 
       - name: 提交資料更新
+        id: commit
         run: |
           paths="web/data pipeline/cache pipeline/history"
           if [ -z "$(git status --porcelain -- $paths)" ]; then
             echo "資料沒有變動，不需要提交。"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -65,3 +70,13 @@ jobs:
           day=$(python -c "import json; m=json.load(open('web/data/market.json', encoding='utf-8')); print(m['date'] + ('' if m.get('complete', True) else '（部分資料）'))")
           git commit -m "資料更新：${day} 盤後"
           git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml

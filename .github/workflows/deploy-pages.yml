@@ -1,0 +1,38 @@
+# 把 web/ 資料夾發佈到 GitHub Pages。
+# 觸發時機：手動推送網站變更到 main、手動執行，或由「盤後資料更新」在資料有變動時呼叫。
+name: 發佈網站
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # 指定 main：被資料更新呼叫時，要拿到剛推上去的最新資料，而不是觸發當下的舊版本
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

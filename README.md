@@ -9,7 +9,7 @@ pipeline/
   fetch_market.py   盤後資料管線（只用 Python 標準函式庫）
   cache/            已結束月份的加權指數歷史（自動產生，不會再變動）
   history/          每日產業成交占比快照（用來算「占比變化」）
-web/                靜態網站，可直接部署到 Cloudflare Pages
+web/                靜態網站（目前發佈在 GitHub Pages，正式版預計搬到 Cloudflare Pages）
   index.html
   assets/styles.css 設計系統（深色／淺色主題）
   assets/app.js     頁面邏輯與圖表（無外部套件）
@@ -72,7 +72,7 @@ web/                靜態網站，可直接部署到 Cloudflare Pages
 ```
 GitHub Actions（每個交易日 3 次）→ 執行資料管線 → 資料有變動才提交
                                                ↓
-                         Cloudflare Pages 偵測到新提交 → 自動重新部署
+                              接著呼叫「發佈網站」→ 更新 GitHub Pages
 ```
 
 ### 排程（`.github/workflows/update-data.yml`）
@@ -92,7 +92,16 @@ GitHub Actions（每個交易日 3 次）→ 執行資料管線 → 資料有變
 上市／上櫃個股行情、加權指數、上市漲跌家數、三大法人、個股法人、融資融券、K 線都要是同一個資料日才發布；
 同一天且已完整的資料不會重複產生（避免每次排程都產生無意義的提交）。
 
-### Cloudflare Pages 設定（只需做一次）
+### 目前的網址：GitHub Pages
+
+https://stockin8.github.io/tidebot/
+
+- `.github/workflows/deploy-pages.yml` 把 `web/` 發佈上去
+- 手動推送網站變更（`web/` 底下）到 `main` 會自動發佈；也可以在 Actions 頁面手動執行「發佈網站」
+- 資料更新由 `update-data.yml` 直接呼叫發佈，因為機器人推送的提交不會觸發其他流程
+- GitHub Pages 不支援 `web/_headers`，資料檔可能被快取最多 10 分鐘
+
+### 正式版：Cloudflare Pages 設定（只需做一次）
 
 1. Cloudflare 後台 → Workers & Pages → 建立 → Pages → 連結到 Git → 選這個儲存庫
 2. 建置設定：框架「無」、建置指令留空、輸出目錄 `web`、正式分支 `main`
