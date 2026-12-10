@@ -396,6 +396,18 @@
   <button class="btn primary" id="layoutDone">完成</button>
 </div>
 <div class="ctx-menu" id="ctxMenu" role="menu" aria-label="操作選單" hidden></div>
+<!-- TideBot 小助手（目前只有外觀，問答功能之後加入） -->
+<div class="tidebot" id="tidebot">
+  <div class="tb-bubble" id="tidebotBubble" role="status" aria-live="polite" hidden>
+    <b>嗨！我是 TideBot 小助手</b>
+    <span>之後可以直接問我網站裡的資料，我會帶你到對應的模組。問答功能即將推出！</span>
+  </div>
+  <button class="tb-btn" id="tidebotBtn" type="button" aria-label="TideBot 小助手（即將推出）" aria-expanded="false" aria-controls="tidebotBubble">
+    <span class="tb-shadow" aria-hidden="true"></span>
+    <img class="tb-face" id="tidebotFace" src="assets/bot/happy.webp" alt="" width="88" height="88" decoding="async" draggable="false">
+  </button>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="tooltip" id="tooltip" role="status" aria-live="off"></div>
 

@@ -2298,3 +2298,26 @@ route();
 setTimeout(() => $$(".reveal").forEach((el) => el.classList.remove("reveal")), 1600);
 
 load();
+
+// ==========================================================================
+// TideBot 小助手：目前只有外觀（滑過換表情、點一下打招呼），問答功能之後加入
+// ==========================================================================
+{
+  const BOT = { happy: "assets/bot/happy.webp", excited: "assets/bot/excited.webp", focused: "assets/bot/focused.webp", confused: "assets/bot/confused.webp" };
+  Object.values(BOT).forEach((src) => { const i = new Image(); i.src = src; }); // 預先載入，換表情不閃爍
+  const btn = $("#tidebotBtn"), face = $("#tidebotFace"), bubble = $("#tidebotBubble");
+  let hideTimer = null;
+  const setFace = (k) => { if (!face.src.endsWith(BOT[k])) face.src = BOT[k]; };
+  const open = (on) => {
+    bubble.hidden = !on;
+    btn.setAttribute("aria-expanded", on);
+    setFace(on ? "excited" : "happy");
+    clearTimeout(hideTimer);
+    if (on) hideTimer = setTimeout(() => open(false), 6000);
+  };
+  btn.addEventListener("click", () => open(bubble.hidden));
+  btn.addEventListener("pointerenter", () => { if (bubble.hidden) setFace("excited"); });
+  btn.addEventListener("pointerleave", () => { if (bubble.hidden) setFace("happy"); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !bubble.hidden) open(false); });
+  document.addEventListener("pointerdown", (e) => { if (!bubble.hidden && !(e.target instanceof Element && e.target.closest("#tidebot"))) open(false); });
+}

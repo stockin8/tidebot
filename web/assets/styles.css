@@ -1157,3 +1157,76 @@ body[data-page="space"] .mod-hide:hover { color: var(--up); }
 .main > .content { flex: 1; }
 
 .sb-warn { color: #ffc14d; font-weight: 600; }
+
+/* ==========================================================================
+   TideBot 小助手（左下角，目前只有外觀與待機動畫）
+   桌機：坐在側欄「資料狀態」上方，不擋任何資料；對話泡泡往右邊彈出。
+   螢幕太矮、或手機：改成浮在內容左下角。
+   ========================================================================== */
+.tidebot {
+  position: fixed; z-index: 40; left: 22px; bottom: 126px; width: 88px; height: 88px;
+  pointer-events: none; transition: left .32s var(--ease), bottom .32s var(--ease), width .32s var(--ease), height .32s var(--ease);
+}
+body.side-collapsed .tidebot { left: 12px; bottom: 74px; width: 52px; height: 52px; }
+.tb-btn {
+  pointer-events: auto; position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer;
+  border-radius: 50%; -webkit-tap-highlight-color: transparent;
+}
+.tb-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+.tb-face {
+  position: relative; display: block; width: 100%; height: 100%; object-fit: contain; user-select: none;
+  filter: drop-shadow(0 8px 14px rgba(0,0,0,.35)) drop-shadow(0 0 12px rgba(79,209,232,.25));
+  animation: tb-float 3.6s ease-in-out infinite; transform-origin: 50% 90%;
+  transition: filter .25s var(--ease);
+}
+.tb-btn:hover .tb-face, .tb-btn[aria-expanded="true"] .tb-face {
+  filter: drop-shadow(0 10px 18px rgba(0,0,0,.4)) drop-shadow(0 0 20px rgba(79,209,232,.5));
+}
+.tb-btn:active .tb-face { animation: none; transform: scale(.94); }
+.tb-shadow {
+  /* 機器人底部的藍色光影：亮的核心＋外圈柔光，隨著漂浮一起呼吸 */
+  position: absolute; left: 50%; bottom: -10px; width: 78%; height: 16%; transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(140,236,255,.95), rgba(79,209,232,.55) 45%, rgba(79,209,232,0) 100%);
+  filter: blur(3px);
+  box-shadow: 0 0 22px 6px rgba(79,209,232,.35), 0 0 46px 14px rgba(79,209,232,.15);
+  animation: tb-shadow 3.6s ease-in-out infinite;
+}
+.tb-btn:hover .tb-shadow, .tb-btn[aria-expanded="true"] .tb-shadow { box-shadow: 0 0 28px 9px rgba(79,209,232,.5), 0 0 60px 18px rgba(79,209,232,.22); }
+@keyframes tb-float { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+@keyframes tb-shadow { 0%, 100% { opacity: 1; transform: translateX(-50%) scale(1); } 50% { opacity: .55; transform: translateX(-50%) scale(.8, .75); } }
+
+.tb-bubble {
+  pointer-events: auto; position: absolute; left: calc(100% + 16px); bottom: 14px; width: 270px; padding: 12px 15px;
+  display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.6; color: var(--text-2);
+  border-radius: 16px 16px 16px 6px; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--card-solid) 94%, transparent); backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 16px 36px rgba(0,0,0,.35);
+  animation: tb-pop .28s var(--ease);
+}
+.tb-bubble[hidden] { display: none; }
+.tb-bubble b { color: var(--text-1); font-size: 15px; }
+.tb-bubble::after {
+  content: ""; position: absolute; left: -7px; bottom: 16px; width: 12px; height: 12px; transform: rotate(45deg);
+  background: inherit; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong);
+}
+@keyframes tb-pop { from { opacity: 0; transform: translateX(-8px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* 編輯版面、釘選時先淡出，避免擋住操作 */
+body.editing .tidebot, body.pinning .tidebot { opacity: .35; }
+body.editing .tb-btn, body.pinning .tb-btn { pointer-events: none; }
+
+/* 螢幕太矮放不下：浮在內容左下角 */
+@media (max-height: 860px) and (min-width: 881px) {
+  .tidebot { left: calc(var(--rail-w) + 18px); bottom: 44px; width: 72px; height: 72px; }
+  body.side-collapsed .tidebot { left: calc(76px + 18px); bottom: 44px; width: 72px; height: 72px; }
+}
+/* 手機：浮在底部導覽列上方，泡泡往上彈 */
+@media (max-width: 880px) {
+  .tidebot, body.side-collapsed .tidebot { left: 14px; bottom: 92px; width: 64px; height: 64px; }
+  .tb-bubble { left: 0; bottom: calc(100% + 14px); width: min(270px, calc(100vw - 40px)); }
+  .tb-bubble::after { left: 24px; bottom: -7px; border-left: 0; border-right: 1px solid var(--line-strong); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-face, .tb-shadow, .tb-bubble { animation: none; }
+}
