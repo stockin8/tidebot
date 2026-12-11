@@ -625,13 +625,9 @@ body.grabbing, body.grabbing * { cursor: grabbing !important; user-select: none;
 .mod-hide:hover { color: var(--up); }
 .mod-hide svg { width: 15px; height: 15px; }
 
-.editing .module > .card, .editing .module > .stats { outline: 1.5px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 5px; border-radius: var(--r-lg); transition: outline-color .2s; }
-.editing .module:hover > .card, .editing .module:hover > .stats { outline-color: var(--brand); }
 .editing .board { gap: 34px 20px; padding-top: 10px; }
 .editing .module > * > * { pointer-events: none; }       /* 編輯時避免誤觸圖表 */
 .editing .module > .mod-bar, .editing .module > .mod-bar * { pointer-events: auto; }
-.module.dragging { opacity: .35; }
-.module.dragging > .card, .module.dragging > .stats { outline-style: solid; outline-color: var(--brand); }
 .module.flash > .card { animation: flash 1.2s var(--ease); }
 @keyframes flash { 0%, 100% { box-shadow: var(--shadow); } 30% { box-shadow: 0 0 0 2px var(--brand), 0 0 40px var(--brand-soft); } }
 
@@ -1117,7 +1113,7 @@ body[data-page="portfolio"] #pinBtn, body[data-page="portfolio"] #layoutBtn { di
 .pf-kpis { container-type: normal; }
 @container (max-width: 1100px) { .pf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container (max-width: 520px)  { .pf-kpis { grid-template-columns: 1fr; } }
-.editing .module > .pf-kpis, .pinning .module > .pf-kpis { outline: 1.5px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 5px; border-radius: var(--r-lg); }
+.pinning .module > .pf-kpis { outline: 1.5px solid color-mix(in srgb, var(--brand) 45%, transparent); outline-offset: 5px; border-radius: var(--r-lg); }
 .pf-kpis .pf-empty { grid-column: 1 / -1; }
 .pf-none { margin: 8px 0; font-size: 14px; }
 .linkish { border: 0; background: none; padding: 0; color: var(--brand); font: inherit; font-weight: 650; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -1229,4 +1225,80 @@ body.editing .tb-btn, body.pinning .tb-btn { pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tb-face, .tb-shadow, .tb-bubble { animation: none; }
+}
+
+/* ==========================================================================
+   編輯版面：卡片浮起＋輕微晃動，整張卡片都可以拖曳
+   晃動幅度依寬度調整：越寬的卡片晃得越小，看起來才自然。
+   ========================================================================== */
+.module { --wig: .2deg; }
+.module[data-span="4"] { --wig: .42deg; }
+.module[data-span="6"] { --wig: .3deg; }
+.module[data-span="8"] { --wig: .22deg; }
+.module[data-span="12"] { --wig: .1deg; }
+.editing .board { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.editing .board > .module > :is(.card, .stats, .pf-kpis) {
+  cursor: grab;
+  animation: edit-lift .32s var(--ease) both, edit-wiggle var(--wig-dur, 1.15s) ease-in-out .32s infinite alternate;
+  animation-delay: 0s, var(--wig-delay, .32s);
+}
+/* 每張卡片節奏不同，避免整齊劃一的機械感 */
+.editing .board > .module:nth-child(3n+1) { --wig-dur: 1.05s; --wig-delay: .32s; }
+.editing .board > .module:nth-child(3n+2) { --wig-dur: 1.25s; --wig-delay: .5s; }
+.editing .board > .module:nth-child(3n)   { --wig-dur: 1.15s; --wig-delay: .41s; }
+.editing .board > .module:nth-child(2n) > :is(.card, .stats, .pf-kpis) { animation-direction: normal, alternate-reverse; }
+@keyframes edit-lift { from { transform: none; } to { transform: translateY(-5px); } }
+@keyframes edit-wiggle {
+  from { transform: translateY(-5px) rotate(calc(var(--wig) * -1)); }
+  to   { transform: translateY(-5px) rotate(var(--wig)); }
+}
+/* 浮起的陰影與發光邊：單張卡片直接加；重點數據、持股總覽是一排小卡，加在每張小卡上 */
+.editing .board > .module > .card,
+.editing .board > .module > :is(.stats, .pf-kpis) > .card {
+  box-shadow: 0 22px 44px -12px rgba(0,0,0,.55), 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent), 0 0 26px -8px color-mix(in srgb, var(--brand) 55%, transparent);
+  transition: box-shadow .25s var(--ease);
+}
+:root[data-theme="light"] .editing .board > .module > .card,
+:root[data-theme="light"] .editing .board > .module > :is(.stats, .pf-kpis) > .card {
+  box-shadow: 0 22px 40px -14px rgba(30,36,90,.35), 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent), 0 0 22px -8px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+/* 滑過：停止晃動、再浮高一點，表示「可以抓這張」 */
+.editing .board > .module:hover > :is(.card, .stats, .pf-kpis) { animation-play-state: paused; }
+.editing .board > .module:hover > .card,
+.editing .board > .module:hover > :is(.stats, .pf-kpis) > .card {
+  box-shadow: 0 30px 56px -14px rgba(0,0,0,.6), 0 0 0 1.5px var(--brand), 0 0 34px -6px color-mix(in srgb, var(--brand) 70%, transparent);
+}
+/* 觸控長按中：輕微縮一下，告訴使用者「抓到了」 */
+.editing .module.press > :is(.card, .stats, .pf-kpis) { animation: none; transform: translateY(-5px) scale(.985); transition: transform .2s var(--ease); }
+
+/* 拖曳中：原位置留虛線框 */
+.module.drag-placeholder > :is(.card, .stats, .pf-kpis) { animation: none !important; opacity: .14; transform: none; }
+.module.drag-placeholder > .mod-bar { visibility: hidden; }
+.module.drag-placeholder::before {
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: var(--r-lg);
+  border: 2px dashed color-mix(in srgb, var(--brand) 70%, transparent);
+  background: color-mix(in srgb, var(--brand) 7%, transparent);
+}
+/* 跟著游標的卡片複本 */
+.drag-ghost {
+  position: fixed; left: 0; top: 0; z-index: 90; margin: 0; pointer-events: none;
+  display: flex; flex-direction: column; container-type: inline-size; will-change: transform;
+}
+.drag-ghost > :is(.card, .stats, .pf-kpis) {
+  flex: 1; transform-origin: 50% 40%;
+  transition: transform .2s var(--ease), box-shadow .2s var(--ease);
+}
+.drag-ghost > .card, .drag-ghost > :is(.stats, .pf-kpis) > .card {
+  box-shadow: 0 0 0 1.5px var(--brand), 0 0 40px -6px color-mix(in srgb, var(--brand) 75%, transparent);
+}
+.drag-ghost.lifted > :is(.card, .stats, .pf-kpis) { transform: rotate(1.4deg) scale(1.03); }
+.drag-ghost.lifted > .card, .drag-ghost.lifted > :is(.stats, .pf-kpis) > .card {
+  box-shadow: 0 40px 80px -20px rgba(0,0,0,.7), 0 0 0 1.5px var(--brand), 0 0 46px -4px color-mix(in srgb, var(--brand) 80%, transparent);
+}
+.drag-ghost .pin-layer { display: none; }
+body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .editing .board > .module > :is(.card, .stats, .pf-kpis) { animation: none; transform: translateY(-5px); }
+  .drag-ghost.lifted > :is(.card, .stats, .pf-kpis) { transform: none; }
 }

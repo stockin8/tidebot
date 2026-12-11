@@ -1301,7 +1301,7 @@ function initModuleBars() {
     const bar = document.createElement("div");
     bar.className = "mod-bar";
     bar.innerHTML = `
-      <span class="mod-handle" draggable="true" title="拖曳移動" aria-label="拖曳移動 ${MODULES[id].name}" tabindex="0">
+      <span class="mod-handle" title="按住整張卡片都可以拖曳；選到這裡可用方向鍵移動" aria-label="拖曳移動 ${MODULES[id].name}" tabindex="0">
         <svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
         ${MODULES[id].name}
       </span>
@@ -1349,53 +1349,129 @@ function flip(mutate) {
   });
 }
 
-// 拖曳排序（HTML5 拖放）：三個頁面的版面共用
-let dragId = null, lastMove = 0;
-Object.values(BOARDS).forEach(({ el }) => {
-  const board = $(el);
-  board.addEventListener("dragstart", (e) => {
-    const h = e.target.closest(".mod-handle");
-    if (!h || !document.body.classList.contains("editing")) { e.preventDefault(); return; }
-    const m = h.closest(".module");
-    dragId = m.dataset.id;
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", dragId);
-    const r = m.getBoundingClientRect();
-    e.dataTransfer.setDragImage(m, Math.min(e.clientX - r.left, r.width - 10), Math.min(e.clientY - r.top, 40));
-    requestAnimationFrame(() => { if (dragId === m.dataset.id) m.classList.add("dragging"); });
-  });
-  board.addEventListener("dragover", (e) => {
-    if (!dragId) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    const now = performance.now();
-    if (now - lastMove < 120) return; // 節流，避免抖動
-    const target = e.target.closest(".module");
-    if (!target || target.dataset.id === dragId) return;
+// ==========================================================================
+// 拖曳排序（指標事件）：編輯模式下整張卡片都能拖，三個頁面的版面共用
+// 滑鼠：按住移動一點點就開始拖；觸控：長按約 0.25 秒開始拖（短按滑動仍是捲動頁面）
+// 拖曳時原位置留下虛線框，卡片的複本跟著游標／手指移動。
+// ==========================================================================
+const DRAG = { m: null, ghost: null, active: false, pid: null, type: "", sx: 0, sy: 0, x: 0, y: 0, ox: 0, oy: 0, timer: 0, raf: 0, lastMove: 0 };
+const NO_DRAG = ".mod-size, .mod-space, .mod-hide, .pin, input, textarea, select";
+const isEditing = () => document.body.classList.contains("editing");
+
+document.addEventListener("pointerdown", (e) => {
+  if (!isEditing() || e.button !== 0 || DRAG.m) return;
+  const t = e.target instanceof Element ? e.target : null;
+  const m = t?.closest(".board > .module");
+  if (!m || t.closest(NO_DRAG)) return;
+  Object.assign(DRAG, { m, pid: e.pointerId, type: e.pointerType, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, active: false });
+  if (e.pointerType === "mouse") e.preventDefault(); // 避免選取文字
+  else { m.classList.add("press"); DRAG.timer = setTimeout(startDrag, 260); }
+});
+document.addEventListener("pointermove", (e) => {
+  if (!DRAG.m || e.pointerId !== DRAG.pid) return;
+  DRAG.x = e.clientX; DRAG.y = e.clientY;
+  const dist = Math.hypot(DRAG.x - DRAG.sx, DRAG.y - DRAG.sy);
+  if (!DRAG.active) {
+    if (DRAG.type === "mouse") { if (dist > 5) startDrag(); }
+    else if (dist > 10) resetDrag(); // 手指在滑動：交給瀏覽器捲動
+    return;
+  }
+  moveGhost();
+  reorderAt(DRAG.x, DRAG.y);
+});
+document.addEventListener("pointerup", (e) => { if (DRAG.m && e.pointerId === DRAG.pid) endDrag(); });
+document.addEventListener("pointercancel", (e) => { if (DRAG.m && e.pointerId === DRAG.pid) endDrag(); });
+// 拖曳中的觸控不要捲動頁面；長按也不要跳出右鍵選單
+document.addEventListener("touchmove", (e) => { if (DRAG.active) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", (e) => { if (DRAG.m && DRAG.type !== "mouse") { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
+function startDrag() {
+  const m = DRAG.m;
+  if (!m || DRAG.active) return;
+  clearTimeout(DRAG.timer); m.classList.remove("press");
+  const r = m.getBoundingClientRect();
+  DRAG.ox = DRAG.x - r.left; DRAG.oy = DRAG.y - r.top; DRAG.active = true;
+  // 複本：拿掉 id、編輯工具列與 module 類別，避免被其他程式當成真的模組
+  const g = m.cloneNode(true);
+  g.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
+  g.querySelector(".mod-bar")?.remove();
+  g.className = "drag-ghost"; g.removeAttribute("data-id"); g.setAttribute("aria-hidden", "true");
+  Object.assign(g.style, { width: `${r.width}px`, height: `${r.height}px` });
+  document.body.appendChild(g);
+  DRAG.ghost = g;
+  m.classList.add("drag-placeholder");
+  document.body.classList.add("is-dragging");
+  if (DRAG.type !== "mouse") navigator.vibrate?.(12);
+  moveGhost();
+  requestAnimationFrame(() => g.classList.add("lifted"));
+  autoScroll();
+}
+function moveGhost() {
+  if (DRAG.ghost) DRAG.ghost.style.transform = `translate(${DRAG.x - DRAG.ox}px, ${DRAG.y - DRAG.oy}px)`;
+}
+function reorderAt(x, y) {
+  const now = performance.now();
+  if (now - DRAG.lastMove < 110) return; // 節流，避免來回跳動
+  const id = DRAG.m.dataset.id, board = DRAG.m.parentElement;
+  const el = document.elementFromPoint(x, y);
+  let order = null;
+  const target = el?.closest(".module");
+  if (target && target !== DRAG.m && target.parentElement === board) {
     const r = target.getBoundingClientRect();
     // 對角線切分：左上半部放前面、右下半部放後面
-    const before = (e.clientX - r.left) / r.width + (e.clientY - r.top) / r.height < 1;
-    const order = layout.order.filter((x) => x !== dragId);
-    const idx = order.indexOf(target.dataset.id) + (before ? 0 : 1);
-    order.splice(idx, 0, dragId);
-    if (order.join() === layout.order.join()) return;
-    lastMove = now;
-    layout.order = order;
-    flip(() => applyLayout());
-  });
-  board.addEventListener("drop", (e) => { e.preventDefault(); });
-  board.addEventListener("dragend", () => {
-    $$(".module.dragging").forEach((m) => m.classList.remove("dragging"));
-    if (dragId) { saveLayout(); toast("版面已儲存"); }
-    dragId = null;
-  });
-});
+    const before = (x - r.left) / r.width + (y - r.top) / r.height < 1;
+    order = layout.order.filter((k) => k !== id);
+    order.splice(order.indexOf(target.dataset.id) + (before ? 0 : 1), 0, id);
+  } else if (el === board || board.contains(el)) {
+    // 拖到版面最後面的空白處：移到最後
+    const vis = [...board.children].filter((c) => c.classList.contains("module") && !c.hidden && c !== DRAG.m);
+    const last = vis[vis.length - 1]?.getBoundingClientRect();
+    if (last && y > last.bottom) order = [...layout.order.filter((k) => k !== id), id];
+  }
+  if (!order || order.join() === layout.order.join()) return;
+  DRAG.lastMove = now;
+  layout.order = order;
+  flip(() => applyLayout());
+}
+// 靠近視窗上下緣時自動捲動
+function autoScroll() {
+  if (!DRAG.active) return;
+  const edge = 80, y = DRAG.y;
+  const v = y < edge ? -(edge - y) / 4 : y > innerHeight - edge ? (y - (innerHeight - edge)) / 4 : 0;
+  if (v) { scrollBy(0, Math.max(-22, Math.min(22, v))); reorderAt(DRAG.x, DRAG.y); }
+  DRAG.raf = requestAnimationFrame(autoScroll);
+}
+function resetDrag() {
+  clearTimeout(DRAG.timer); cancelAnimationFrame(DRAG.raf);
+  DRAG.m?.classList.remove("press");
+  Object.assign(DRAG, { m: null, ghost: null, active: false, pid: null });
+}
+function endDrag() {
+  const { m, ghost, active } = DRAG;
+  resetDrag();
+  if (!active) return;
+  document.body.classList.remove("is-dragging");
+  // 複本飛回新位置再移除
+  const r = m.getBoundingClientRect();
+  const done = () => { ghost.remove(); m.classList.remove("drag-placeholder"); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) done();
+  else {
+    ghost.classList.remove("lifted");
+    ghost.style.transition = "transform .24s cubic-bezier(.2,.8,.2,1)";
+    ghost.style.transform = `translate(${r.left}px, ${r.top}px)`;
+    setTimeout(done, 240);
+  }
+  saveLayout(); toast("版面已儲存");
+}
 
 function setEditing(on) {
   document.body.classList.toggle("editing", on);
   $("#editBar").hidden = !on;
   $("#layoutBtn").setAttribute("aria-pressed", on);
-  if (on) toast(curBoard === "space" ? "拖曳 ⠿ 移動，右上角調整寬度或移出空間" : "拖曳 ⠿ 移動，右上角可調整寬度、加入我的空間或隱藏");
+  if (on) {
+    const how = matchMedia("(pointer: coarse)").matches ? "長按卡片拖曳移動" : "按住卡片拖曳移動";
+    toast(curBoard === "space" ? `${how}，上方可調整寬度或移出空間` : `${how}，上方可調整寬度、加入我的空間或隱藏`);
+  } else if (DRAG.m) endDrag();
 }
 $("#layoutBtn").addEventListener("click", () => setEditing(!document.body.classList.contains("editing")));
 $("#spaceEdit").addEventListener("click", () => setEditing(!document.body.classList.contains("editing")));
