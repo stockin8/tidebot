@@ -116,6 +116,7 @@ function renderAll() {
   renderPortfolio();
   refreshStars();
   animateCounts();
+  if (chipsWaiting) { chipsWaiting = false; ensureChips(true); }
 }
 
 // ---------- 數字滾動動畫 ----------
@@ -958,6 +959,7 @@ function openStock(code) {
     <div><span>成交值</span><b>${fmt(s.value, 2)} 億</b></div>`;
   $("#drawerBody").innerHTML = `<div style="padding:18px 22px; display:flex; flex-direction:column; gap:14px; font-size:14px">
       ${pfStockBlock(s.code)}
+      <div class="chips-block" id="drawerChips" data-code="${esc(s.code)}"><div class="skeleton" style="height:120px"></div></div>
       <div class="drawer-stats" style="margin-top:0">
         <div><span>外資買賣超（估）</span><b class="${dirOf(s.fi)}">${signed(s.fi, 2)} 億</b></div>
         <div><span>投信買賣超（估）</span><b class="${dirOf(s.it)}">${signed(s.it, 2)} 億</b></div>
@@ -969,9 +971,10 @@ function openStock(code) {
         <button class="seg" style="padding:8px 12px; cursor:pointer; width:max-content; color:var(--text-1)" id="toInd">查看${esc(ind.name)}成分股 →</button>` : ""}
       <div class="card" style="padding:14px; background:var(--inset); box-shadow:none">
         <b>個股完整頁面將於第二階段推出</b>
-        <div class="faint" style="margin-top:4px">屆時會加入 K 線、法人進出、大戶持股、財報與符合的選股規則。</div>
+        <div class="faint" style="margin-top:4px">屆時會加入個股 K 線、大戶持股、財報與符合的選股規則。</div>
       </div></div>`;
   $("#toInd")?.addEventListener("click", () => openIndustry(ind.name));
+  fillDrawerChips(s.code);
   openDrawer();
 }
 
@@ -1182,12 +1185,23 @@ const MODULES = {
   pfAlloc: { name: "資產配置",       span: 4, page: "portfolio", desc: "持股的產業與個股占比" },
   pfNotes: { name: "持股動態",       span: 8, page: "portfolio", desc: "持股今天的法人進出與價格事件" },
   pfTable: { name: "持股明細",       span: 12, page: "portfolio", desc: "每檔持股的均價、損益、報酬率" },
+  instStreak: { name: "籌碼條碼",     span: 8, page: "inst", desc: "外資、投信連續買賣超，20 天紅綠色條一眼看懂" },
+  instTrend:  { name: "三大法人 20 日走勢", span: 4, page: "inst", desc: "上市三大法人每日買賣超金額" },
+  instFlow:   { name: "雙潮匯流",     span: 12, page: "inst", desc: "外資 × 投信散佈圖，找出兩邊同時買超的股票" },
+  instRank:   { name: "法人累計排行", span: 12, page: "inst", desc: "近 5／20 日外資、投信累計買賣超" },
+  mgOverview: { name: "資券總覽",     span: 12, page: "margin", desc: "融資、融券餘額與 20 日走勢" },
+  thermo:     { name: "散戶溫度計",   span: 12, page: "margin", desc: "融資使用率最高、融資暴增的股票" },
+  mgRank:     { name: "融資增減排行", span: 4, page: "margin", desc: "今日融資增加、減少最多" },
+  shortRank:  { name: "融券增減排行", span: 4, page: "margin", desc: "今日融券增加、減少最多" },
+  ssrRank:    { name: "券資比排行",   span: 4, page: "margin", desc: "融券相對融資比例最高的股票" },
 };
 const SPANS = [[4, "⅓"], [6, "½"], [8, "⅔"], [12, "全"]];
 const BOARDS = {
   overview:  { key: "ts-layout-v1", el: "#board" },
   portfolio: { key: "ts-layout-pf", el: "#pfBoard" },
   space:     { key: "ts-space", el: "#spaceBoard" },
+  inst:      { key: "ts-layout-inst", el: "#instBoard" },
+  margin:    { key: "ts-layout-margin", el: "#marginBoard" },
 };
 const homeIds = (page) => Object.keys(MODULES).filter((k) => MODULES[k].page === page);
 function defaultBoard(name) { return { order: name === "space" ? [] : homeIds(name), span: {}, hidden: [] }; }
@@ -1202,7 +1216,7 @@ function loadBoard(name) {
     return l;
   } catch { return defaultBoard(name); }
 }
-const boards = { overview: loadBoard("overview"), portfolio: loadBoard("portfolio"), space: loadBoard("space") };
+const boards = Object.fromEntries(Object.keys(BOARDS).map((k) => [k, loadBoard(k)]));
 let curBoard = "overview";
 let layout = boards.overview; // 目前頁面的版面（其他功能直接讀寫它）
 const saveBoard = (name) => localStorage.setItem(BOARDS[name].key, JSON.stringify(boards[name]));
@@ -1246,6 +1260,7 @@ function toggleSpace(id, { silent = false } = {}) {
   }
   saveBoard("space");
   if (curBoard === "space") flip(() => applyLayout()); else refreshSpaceUI();
+  if (adding && CHIP_MODULES.includes(id)) ensureChips(true);
   if (!silent) toast(adding ? `已加入我的空間：<b>${esc(MODULES[id].name)}</b>` : `已移出我的空間：<b>${esc(MODULES[id].name)}</b>`,
     adding && curBoard !== "space" ? { label: "前往", run: () => { location.hash = "#/space"; } } : undefined);
 }
@@ -1282,7 +1297,7 @@ function openGallery() {
     <div class="gal-group"><div class="eyebrow">快速組合</div>
       ${SPACE_PRESETS.map((p, i) => `<button class="gal-preset" data-preset="${i}"><b>${esc(p.name)}</b><span class="faint">${esc(p.desc)}</span></button>`).join("")}
     </div>
-    ${group("overview", "市場總覽")}${group("portfolio", "我的持股")}
+    ${group("overview", "市場總覽")}${group("inst", "籌碼 · 法人動向")}${group("margin", "籌碼 · 融資融券")}${group("portfolio", "我的持股")}
     <p class="faint" style="padding:4px 22px 22px; font-size:12.5px; line-height:1.7">模組在畫面上只有一份：在「我的空間」看到的，跟原本頁面上的是同一個，資料與大頭釘標籤都會跟著它。各頁面的排列、寬度互不影響。</p>`;
   $$("#drawerBody [data-gal]").forEach((b) => b.addEventListener("click", () => toggleSpace(b.dataset.gal, { silent: true })));
   $$("#drawerBody [data-preset]").forEach((b) => b.addEventListener("click", () => {
@@ -1505,6 +1520,7 @@ function setSidebar(collapsed) {
   b.setAttribute("aria-label", collapsed ? "展開側欄" : "收合側欄");
   b.title = collapsed ? "展開側欄" : "收合側欄";
   localStorage.setItem("ts-sidebar", collapsed ? "collapsed" : "open");
+  setTimeout(placeBot, 340); // 等側欄收合動畫結束再判斷小助手放不放得下
 }
 $$(".sidebar .nav-item").forEach((n) => { if (!n.title) n.title = n.textContent.replace(/即將推出|\d+/g, "").trim(); });
 $("#sideToggle").addEventListener("click", () => setSidebar(!document.body.classList.contains("side-collapsed")));
@@ -2129,14 +2145,14 @@ $("#content").addEventListener("keydown", (e) => {
 // ==========================================================================
 // 頁面切換（#/ ＝ 市場總覽、#/portfolio ＝ 我的持股）
 // ==========================================================================
-const PAGES = { overview: "市場總覽", portfolio: "我的持股", space: "我的空間" };
+const PAGES = { overview: "市場總覽", inst: "法人動向", margin: "融資融券", portfolio: "我的持股", space: "我的空間" };
 const currentPage = () => { const h = location.hash.replace(/^#\//, ""); return PAGES[h] ? h : "overview"; };
 function route() {
   const pg = currentPage();
   $$(".page").forEach((p) => { p.hidden = p.dataset.page !== pg; });
   document.body.dataset.page = pg;
   $$("[data-nav]").forEach((a) => {
-    const on = a.dataset.nav === pg;
+    const on = a.dataset.nav === pg || (a.dataset.navAlso || "").split(" ").includes(pg);
     a.classList.toggle("active", on);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
@@ -2145,6 +2161,8 @@ function route() {
   setEditing(false); setPinning(false);
   closeCtx();
   useBoard(pg);
+  ensureChips();
+  placeBot();
   window.scrollTo({ top: 0 });
 }
 // 從其他頁面跳回市場總覽（例如點側欄的自選股）
@@ -2368,6 +2386,388 @@ $("#drawerBody").addEventListener("click", (e) => {
   const nw = e.target.closest("[data-pf-new]"); if (nw) openLotForm({ code: nw.dataset.pfNew });
   const mg = e.target.closest("[data-pf-manage]"); if (mg) openHolding(mg.dataset.pfManage);
 });
+
+// ==========================================================================
+// 籌碼分區：法人動向、融資融券
+// 資料：data/chips.json（打開籌碼頁、我的空間有籌碼模組、或打開個股面板時才載入）
+// 三個招牌視覺：籌碼條碼、雙潮匯流、散戶溫度計
+// ==========================================================================
+const CHIP_MODULES = ["instStreak", "instTrend", "instFlow", "instRank", "mgOverview", "thermo", "mgRank", "shortRank", "ssrRank"];
+const chipsUI = { streakWho: "f", streakDir: "buy", flowPeriod: "5", rankWho: "f", rankPeriod: "5", rankDir: "buy", thermoMode: "usage", mgDir: "up", shortDir: "up" };
+let chipsPromise = null, chipsRendered = false, chipsWaiting = false;
+
+function loadChips() {
+  if (!chipsPromise) {
+    chipsPromise = fetch("data/chips.json", { cache: "no-cache" })
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then((c) => {
+        c.stocks = c.stocks.map((row) => Object.fromEntries(c.stocks_fields.map((f, i) => [f, row[i]])));
+        c.byCode = new Map(c.stocks.map((x) => [x.code, x]));
+        state.chips = c;
+        return c;
+      })
+      .catch((e) => { chipsPromise = null; throw e; });
+  }
+  return chipsPromise;
+}
+const chipsVisible = () => layout.order.some((id) => CHIP_MODULES.includes(id) && !layout.hidden.includes(id));
+function ensureChips(force = false) {
+  if (!force && !chipsVisible()) return;
+  if (chipsRendered) return;
+  if (!state.market) { chipsWaiting = true; return; } // 籌碼畫面要用到市場資料（成交值），等 load() 完成後再畫
+  loadChips().then(() => {
+    if (chipsRendered) return;
+    chipsRendered = true;
+    try { renderChips(); } catch (e) { chipsRendered = false; throw e; }
+  }).catch((e) => {
+    console.error(e);
+    CHIP_MODULES.forEach((id) => { const b = $(`#${id}Body`); if (b) b.innerHTML = `<div class="chips-err">籌碼資料讀取失敗（${esc(e.message)}），請稍後重新整理。</div>`; });
+  });
+}
+
+// ---------- 共用小工具 ----------
+const lots = (v) => (v == null ? "—" : fmt(Math.abs(v), 0));
+const signedLots = (v) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), 0)}`);
+const md = (iso) => iso.slice(5).replace("-", "/");
+function streakText(n) {
+  if (!n) return "—";
+  const days = state.chips.days.length, a = Math.abs(n);
+  return `${n > 0 ? "連買" : "連賣"} ${a >= days ? `${a}+` : a} 天`;
+}
+const streakBadge = (n) => `<span class="streak ${n > 0 ? "up" : n < 0 ? "down" : ""}">${streakText(n)}</span>`;
+const stockCell = (s) => `<td class="left"><span class="stock-name">${esc(s.name)}</span><div class="code">${esc(s.code)} · ${esc(s.ind)}</div></td>`;
+const pctCell = (s) => `<td><span class="chg-pill ${dirOf(s.pct)}">${arrow(s.pct)} ${signed(s.pct)}%</span></td>`;
+const lotAmt = (lotsN, close) => (lotsN * close * 1000) / 1e8; // 張 → 億元（估算）
+
+// 籌碼條碼：一格一天，紅＝買超、綠＝賣超，深淺依這檔股票自己 20 天內的最大張數
+function barcode(vals, who, small = false) {
+  const max = Math.max(...vals.map(Math.abs), 1);
+  const days = state.chips.days;
+  const buys = vals.filter((v) => v > 0).length, sells = vals.filter((v) => v < 0).length;
+  return `<div class="barcode${small ? " sm" : ""}" role="img" aria-label="${who}近 ${vals.length} 日：買超 ${buys} 天、賣超 ${sells} 天" data-who="${who}">${vals.map((v, i) => {
+    const a = v ? 0.25 + 0.75 * Math.sqrt(Math.abs(v) / max) : 0;
+    return `<i class="${v > 0 ? "b" : v < 0 ? "s" : "z"}" style="--a:${a.toFixed(2)}" data-t="${days[i] || ""}" data-v="${v}"></i>`;
+  }).join("")}</div>`;
+}
+document.addEventListener("mouseover", (e) => {
+  const cell = e.target instanceof Element ? e.target.closest(".barcode i") : null;
+  if (!cell) return;
+  const v = +cell.dataset.v, who = cell.parentElement.dataset.who;
+  showTip(`<div class="tt-title">${esc(cell.dataset.t)}</div>${who}${v > 0 ? `買超 <b class="up">${fmt(v, 0)}</b> 張` : v < 0 ? `賣超 <b class="down">${fmt(-v, 0)}</b> 張` : "沒有買賣超"}`, e.clientX, e.clientY);
+});
+document.addEventListener("mouseout", (e) => { if (e.target instanceof Element && e.target.closest(".barcode i")) hideTip(); });
+// 籌碼表格：點一列開個股面板（星號另外處理）
+document.addEventListener("click", (e) => {
+  const tr = e.target instanceof Element ? e.target.closest(".chips-table tr[data-code], .flow-list [data-code], .thermo[data-code]") : null;
+  if (tr && !document.body.classList.contains("editing")) openStock(tr.dataset.code);
+});
+
+// ---------- 模組控制列 ----------
+const CHIP_RENDER = {
+  streakWho: () => renderStreak(), streakDir: () => renderStreak(), flowPeriod: () => renderFlow(),
+  rankWho: () => renderInstRank(), rankPeriod: () => renderInstRank(), rankDir: () => renderInstRank(),
+  thermoMode: () => renderThermo(), mgDir: () => renderMgRank(), shortDir: () => renderShortRank(),
+};
+Object.keys(CHIP_RENDER).forEach((key) => {
+  $(`#${key}`)?.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    chipsUI[key] = b.dataset.v;
+    $$(`#${key} button`).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    if (state.chips) CHIP_RENDER[key]();
+  });
+});
+
+function renderChips() {
+  const c = state.chips;
+  $$(".chips-sub").forEach((el) => {
+    el.textContent = `${md(c.days[0])} ～ ${md(c.date)}，共 ${c.days.length} 個交易日` +
+      (c.margin_date && c.margin_date !== c.date ? ` · 融資融券資料到 ${md(c.margin_date)}` : "") + ` · 更新於 ${c.generated_at}`;
+  });
+  renderStreak(); renderInstTrend(); renderFlow(); renderInstRank();
+  renderMgOverview(); renderThermo(); renderMgRank(); renderShortRank(); renderSsrRank();
+}
+
+// ---------- ① 籌碼條碼（法人連續買賣超） ----------
+function renderStreak() {
+  const c = state.chips, who = chipsUI.streakWho, dir = chipsUI.streakDir === "buy" ? 1 : -1;
+  const sk = who === "f" ? "fs" : "ts", bar = who === "f" ? "fbar" : "tbar", amt = who === "f" ? "fa20" : "ta20";
+  const name = who === "f" ? "外資" : "投信";
+  const all = c.stocks.filter((s) => s[sk] * dir >= 2);
+  const list = all.sort((a, b) => Math.abs(b[sk]) - Math.abs(a[sk]) || Math.abs(b[amt]) - Math.abs(a[amt])).slice(0, 25);
+  const atLeast5 = all.filter((s) => Math.abs(s[sk]) >= 5).length;
+  $("#instStreakBody").innerHTML = `
+    <div class="chips-note">${name}${dir > 0 ? "連買" : "連賣"} 2 天以上 <b>${fmt(all.length, 0)}</b> 檔，其中 5 天以上 <b>${fmt(atLeast5, 0)}</b> 檔</div>
+    <div class="table-wrap"><table class="data chips-table streak-table">
+      <thead><tr><th class="left" style="width:34px"></th><th class="left">股票</th><th class="left">連續</th>
+        <th class="left bc-head"><span>${md(c.days[0])}</span><span>籌碼條碼</span><span>${md(c.date)}</span></th>
+        <th class="sc-amt">20 日累計（億）</th><th>漲跌幅</th></tr></thead>
+      <tbody>${list.length ? list.map((s) => `<tr data-code="${esc(s.code)}">
+        <td class="left">${starBtn(s.code, s.name)}</td>${stockCell(s)}
+        <td class="left">${streakBadge(s[sk])}</td>
+        <td class="left bc-cell">${barcode(s[bar], name)}</td>
+        <td class="sc-amt ${dirOf(s[amt])}">${signed(s[amt], 2)}</td>${pctCell(s)}</tr>`).join("")
+        : `<tr><td colspan="6" class="left faint">目前沒有符合的股票</td></tr>`}</tbody>
+    </table></div>`;
+}
+
+// ---------- 三大法人 20 日走勢（上市，證交所公布金額） ----------
+const INST_COLORS = { f: "var(--c-foreign)", it: "var(--c-trust)", d: "var(--c-dealer)" };
+const INST_NAMES = { f: "外資", it: "投信", d: "自營商" };
+function renderInstTrend() {
+  const rows = state.chips.market.inst;
+  const W = 420, H = 230, L = 40, R = 8, T = 10, B = 24;
+  const pos = rows.map((r) => ["f", "it", "d"].reduce((a, k) => a + Math.max(r[k], 0), 0));
+  const neg = rows.map((r) => ["f", "it", "d"].reduce((a, k) => a + Math.min(r[k], 0), 0));
+  const hi = Math.max(...pos, ...rows.map((r) => r.tot), 1), lo = Math.min(...neg, ...rows.map((r) => r.tot), -1);
+  const ticks = niceTicks(lo, hi, 4);
+  const y0 = Math.min(ticks[0], lo), y1 = Math.max(ticks[ticks.length - 1], hi);
+  const y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  const step = (W - L - R) / rows.length, bw = Math.max(step * 0.62, 3);
+  let bars = "";
+  rows.forEach((r, i) => {
+    const x = L + step * i + (step - bw) / 2;
+    let up = 0, dn = 0;
+    ["f", "it", "d"].forEach((k) => {
+      const v = r[k];
+      if (!v) return;
+      const a = v > 0 ? up : dn, b = a + v;
+      bars += `<rect x="${x.toFixed(1)}" y="${y(Math.max(a, b)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(Math.abs(y(a) - y(b)), 0.6).toFixed(1)}" rx="1.5" fill="${INST_COLORS[k]}"/>`;
+      if (v > 0) up = b; else dn = b;
+    });
+    bars += `<circle cx="${(x + bw / 2).toFixed(1)}" cy="${y(r.tot).toFixed(1)}" r="2.6" class="tr-dot"/>`;
+    bars += `<rect class="hit" data-i="${i}" x="${(L + step * i).toFixed(1)}" y="${T}" width="${step.toFixed(1)}" height="${H - T - B}"/>`;
+  });
+  const grid = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="${t === 0 ? "zero" : "gl"}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" class="ax">${fmt(t, 0)}</text>`).join("");
+  const xl = rows.map((r, i) => (i % 5 === 0 || i === rows.length - 1) ? `<text x="${(L + step * i + step / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${md(r.t)}</text>` : "").join("");
+  const sums = ["f", "it", "d"].map((k) => [k, rows.reduce((a, r) => a + r[k], 0)]);
+  $("#instTrendBody").innerHTML = `
+    <svg class="chips-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="上市三大法人近 ${rows.length} 日買賣超">${grid}${bars}${xl}</svg>
+    <div class="inst-legend">${sums.map(([k, v]) => `<div><i style="background:${INST_COLORS[k]}"></i>${INST_NAMES[k]}<b class="${dirOf(v)}">${signed(v, 1)} 億</b></div>`).join("")}
+      <div><i class="dot-i"></i>合計<b class="${dirOf(sums.reduce((a, x) => a + x[1], 0))}">${signed(sums.reduce((a, x) => a + x[1], 0), 1)} 億</b></div></div>
+    <div class="faint chips-foot">長條為各法人當日買賣超，圓點為三大法人合計；下方數字為 ${rows.length} 日累計</div>`;
+  $$("#instTrendBody .hit").forEach((h) => {
+    h.addEventListener("mousemove", (e) => {
+      const r = rows[+h.dataset.i];
+      showTip(`<div class="tt-title">${r.t}</div>${["f", "it", "d"].map((k) => `${INST_NAMES[k]} <b class="${dirOf(r[k])}">${signed(r[k], 2)}</b> 億`).join("<br>")}<br>合計 <b class="${dirOf(r.tot)}">${signed(r.tot, 2)}</b> 億`, e.clientX, e.clientY);
+    });
+    h.addEventListener("mouseleave", hideTip);
+  });
+}
+
+// ---------- ② 雙潮匯流（外資 × 投信散佈圖） ----------
+function flowValues(s, p) {
+  if (p === "1") return [lotAmt(s.f1, s.close), lotAmt(s.t1, s.close)];
+  return p === "5" ? [s.fa5, s.ta5] : [s.fa20, s.ta20];
+}
+function renderFlow() {
+  const c = state.chips, p = chipsUI.flowPeriod;
+  const val = new Map(state.market.stocks.map((s) => [s.code, s.value]));
+  const pts = c.stocks.map((s) => { const [f, t] = flowValues(s, p); return { s, f, t }; }).filter((d) => d.f || d.t);
+  const quad = { both: 0, out: 0, fOnly: 0, tOnly: 0 };
+  pts.forEach((d) => { if (d.f > 0 && d.t > 0) quad.both++; else if (d.f < 0 && d.t < 0) quad.out++; else if (d.f > 0 && d.t < 0) quad.fOnly++; else if (d.f < 0 && d.t > 0) quad.tOnly++; });
+  const shown = [...pts].sort((a, b) => Math.abs(b.f) + Math.abs(b.t) - Math.abs(a.f) - Math.abs(a.t)).slice(0, 280);
+  // 對稱對數刻度：小金額也看得到，大金額不會把其他點擠成一團
+  const K = 0.2, sl = (v) => Math.sign(v) * Math.log10(1 + Math.abs(v) / K);
+  const D = Math.max(...shown.flatMap((d) => [Math.abs(sl(d.f)), Math.abs(sl(d.t))]), 1) * 1.06;
+  const W = 640, H = 420, P = 34, cx = W / 2, cy = H / 2;
+  const X = (v) => cx + (sl(v) / D) * (W / 2 - P), Y = (v) => cy - (sl(v) / D) * (H / 2 - P);
+  const maxVal = Math.max(...shown.map((d) => val.get(d.s.code) || 0), 1);
+  const ticks = [1, 10, 100, 1000].filter((t) => sl(t) < D);
+  const grid = ticks.flatMap((t) => [t, -t]).map((t) => `<line x1="${X(t)}" x2="${X(t)}" y1="${P / 2}" y2="${H - P / 2}" class="gl"/><line x1="${P / 2}" x2="${W - P / 2}" y1="${Y(t)}" y2="${Y(t)}" class="gl"/>
+      <text x="${X(t)}" y="${H - 4}" text-anchor="middle" class="ax">${t > 0 ? "+" : "−"}${fmt(Math.abs(t), 0)}</text><text x="${4}" y="${Y(t) + 4}" class="ax">${t > 0 ? "+" : "−"}${fmt(Math.abs(t), 0)}</text>`).join("");
+  const qOf = (d) => (d.f > 0 && d.t > 0 ? "both" : d.f < 0 && d.t < 0 ? "out" : "mix");
+  const dots = shown.slice().reverse().map((d) => {
+    const r = 2.4 + 7 * Math.sqrt((val.get(d.s.code) || 0) / maxVal);
+    return `<circle class="fp ${qOf(d)}" cx="${X(d.f).toFixed(1)}" cy="${Y(d.t).toFixed(1)}" r="${r.toFixed(1)}" data-code="${esc(d.s.code)}"/>`;
+  }).join("");
+  const confl = pts.filter((d) => d.f > 0 && d.t > 0).sort((a, b) => (b.f + b.t) - (a.f + a.t));
+  const labels = confl.slice(0, 6).map((d) => `<text class="fp-label" x="${(X(d.f) + 7).toFixed(1)}" y="${(Y(d.t) - 6).toFixed(1)}">${esc(d.s.name)}</text>`).join("");
+  const pname = p === "1" ? "今日" : `近 ${p} 日`;
+  $("#instFlowBody").innerHTML = `
+    <div class="flow-wrap">
+      <div class="flow-chart">
+        <svg class="chips-svg flow-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="外資與投信${pname}買賣超散佈圖">
+          <defs><radialGradient id="flowGlow" cx="100%" cy="0%" r="75%"><stop offset="0" stop-color="var(--c-trust)" stop-opacity=".22"/><stop offset="1" stop-color="var(--c-trust)" stop-opacity="0"/></radialGradient></defs>
+          <rect x="${cx}" y="${P / 2}" width="${W / 2 - P / 2}" height="${cy - P / 2}" fill="url(#flowGlow)"/>
+          ${grid}
+          <line x1="${P / 2}" x2="${W - P / 2}" y1="${cy}" y2="${cy}" class="zero"/><line x1="${cx}" x2="${cx}" y1="${P / 2}" y2="${H - P / 2}" class="zero"/>
+          <text x="${W - P / 2 - 4}" y="${P / 2 + 14}" text-anchor="end" class="q-label both">雙潮匯流 ${fmt(quad.both, 0)} 檔</text>
+          <text x="${P / 2 + 44}" y="${H - P / 2 - 26}" class="q-label">雙潮退潮 ${fmt(quad.out, 0)} 檔</text>
+          <text x="${W - P / 2 - 4}" y="${H - P / 2 - 26}" text-anchor="end" class="q-label">外資買、投信賣 ${fmt(quad.fOnly, 0)}</text>
+          <text x="${P / 2 + 44}" y="${P / 2 + 30}" class="q-label">投信買、外資賣 ${fmt(quad.tOnly, 0)}</text>
+          ${dots}${labels}
+          <text x="${W - P / 2}" y="${cy - 6}" text-anchor="end" class="ax-title">外資 →</text>
+          <text x="${cx + 6}" y="${P / 2 + 2}" class="ax-title">↑ 投信</text>
+        </svg>
+        <div class="faint chips-foot">${pname}累計買賣超（億元，對數刻度）· 點的大小＝今日成交值 · 只畫金額最大的 ${shown.length} 檔</div>
+      </div>
+      <div class="flow-list">
+        <div class="eyebrow">匯流榜 · ${pname}</div>
+        ${confl.slice(0, 10).map((d, i) => `<button class="fl-row" data-code="${esc(d.s.code)}">
+          <span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span>
+          <span class="fl-name"><b>${esc(d.s.name)}</b><small>${esc(d.s.code)} · ${esc(d.s.ind)}</small></span>
+          <span class="fl-num"><small>外資</small><b class="up">+${fmt(d.f, 2)}</b></span>
+          <span class="fl-num"><small>投信</small><b class="up">+${fmt(d.t, 2)}</b></span>
+        </button>`).join("") || `<div class="faint">這段期間沒有外資、投信同時買超的股票</div>`}
+      </div>
+    </div>`;
+  const svg = $("#instFlowBody svg");
+  const byCode = new Map(pts.map((d) => [d.s.code, d]));
+  svg.addEventListener("mousemove", (e) => {
+    const dot = e.target.closest?.("circle.fp");
+    if (!dot) { hideTip(); return; }
+    const d = byCode.get(dot.dataset.code);
+    showTip(`<div class="tt-title">${esc(d.s.name)} <span class="faint">${esc(d.s.code)}</span></div>外資 <b class="${dirOf(d.f)}">${signed(d.f, 2)}</b> 億<br>投信 <b class="${dirOf(d.t)}">${signed(d.t, 2)}</b> 億<br><span class="faint">${pname} · 點一下看個股</span>`, e.clientX, e.clientY);
+  });
+  svg.addEventListener("mouseleave", hideTip);
+  svg.addEventListener("click", (e) => { const dot = e.target.closest?.("circle.fp"); if (dot && !document.body.classList.contains("editing")) openStock(dot.dataset.code); });
+}
+
+// ---------- 法人累計排行 ----------
+function renderInstRank() {
+  const c = state.chips, { rankWho: who, rankPeriod: p, rankDir } = chipsUI, dir = rankDir === "buy" ? 1 : -1;
+  const lk = `${who}${p}`, ak = `${who}a${p}`, sk = `${who}s`, bar = `${who}bar`, name = who === "f" ? "外資" : "投信";
+  const list = c.stocks.filter((s) => s[ak] * dir > 0).sort((a, b) => (b[ak] - a[ak]) * dir).slice(0, 20);
+  $("#instRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table">
+    <thead><tr><th class="left">#</th><th class="left" style="width:34px"></th><th class="left">股票</th>
+      <th>${name}累計（張）</th><th>金額（億）</th><th class="left">連續</th><th class="left rk-bar">近 20 日</th><th>收盤</th><th>漲跌幅</th></tr></thead>
+    <tbody>${list.map((s, i) => `<tr data-code="${esc(s.code)}">
+      <td class="left"><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td><td class="left">${starBtn(s.code, s.name)}</td>${stockCell(s)}
+      <td class="${dirOf(s[lk])}">${signedLots(s[lk])}</td><td class="${dirOf(s[ak])}">${signed(s[ak], 2)}</td>
+      <td class="left">${streakBadge(s[sk])}</td><td class="left rk-bar">${barcode(s[bar], name, true)}</td>
+      <td>${fmt(s.close)}</td>${pctCell(s)}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// ---------- 資券總覽 ----------
+function renderMgOverview() {
+  const c = state.chips, rows = c.market.margin;
+  if (!rows.length) { $("#mgOverviewBody").innerHTML = `<div class="faint">融資融券資料尚未公布</div>`; return; }
+  const last = rows[rows.length - 1], prev = rows[rows.length - 2] || last, first = rows[0];
+  const withM = c.stocks.filter((s) => s.mc != null);
+  const upN = withM.filter((s) => s.mc > 0).length, dnN = withM.filter((s) => s.mc < 0).length;
+  const W = 640, H = 200, L = 50, R = 10, T = 10, B = 22, split = 128;
+  const amts = rows.map((r) => r.amt), shorts = rows.map((r) => r.short);
+  const a0 = Math.min(...amts), a1 = Math.max(...amts), pad = (a1 - a0) * 0.15 || 1;
+  const ya = (v) => T + (split - T) * (1 - (v - (a0 - pad)) / (a1 - a0 + 2 * pad));
+  const s1 = Math.max(...shorts, 1), ys = (v) => H - B - (H - B - split - 8) * (v / s1);
+  const step = (W - L - R) / Math.max(rows.length - 1, 1), xs = (i) => L + step * i;
+  const line = amts.map((v, i) => `${i ? "L" : "M"}${xs(i).toFixed(1)},${ya(v).toFixed(1)}`).join("");
+  const area = `${line}L${xs(rows.length - 1).toFixed(1)},${split}L${L},${split}Z`;
+  const bw = Math.max(step * 0.55, 3);
+  const sbars = shorts.map((v, i) => `<rect x="${(xs(i) - bw / 2).toFixed(1)}" y="${ys(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - ys(v)).toFixed(1)}" rx="1.5" class="sbar"/>`).join("");
+  const at = niceTicks(a0 - pad, a1 + pad, 3).map((t) => `<line x1="${L}" x2="${W - R}" y1="${ya(t)}" y2="${ya(t)}" class="gl"/><text x="${L - 6}" y="${ya(t) + 4}" text-anchor="end" class="ax">${fmt(t, 0)}</text>`).join("");
+  const xl = rows.map((r, i) => (i % 5 === 0 || i === rows.length - 1) ? `<text x="${xs(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${md(r.t)}</text>` : "").join("");
+  const hits = rows.map((r, i) => `<rect class="hit" data-i="${i}" x="${(xs(i) - step / 2).toFixed(1)}" y="${T}" width="${step.toFixed(1)}" height="${H - T - B}"/>`).join("");
+  const chg = (a, b, d = 1) => `<b class="${dirOf(a - b)}">${signed(a - b, d)}</b>`;
+  $("#mgOverviewBody").innerHTML = `<div class="mg-wrap">
+    <div class="mg-kpis">
+      <div><span>融資餘額</span><b class="mono">${fmt(last.amt, 1)} 億</b><small>較前日 ${chg(last.amt, prev.amt)} 億</small></div>
+      <div><span>融券餘額</span><b class="mono">${fmt(last.short, 0)} 張</b><small>較前日 ${chg(last.short, prev.short, 0)} 張</small></div>
+      <div><span>${rows.length} 日融資變化</span><b class="mono ${dirOf(last.amt - first.amt)}">${signed(last.amt - first.amt, 1)} 億</b><small>${md(first.t)} 起算</small></div>
+      <div><span>今日融資增／減家數</span><b class="mono"><span class="up">${fmt(upN, 0)}</span> / <span class="down">${fmt(dnN, 0)}</span></b><small>共 ${fmt(withM.length, 0)} 檔可信用交易</small></div>
+    </div>
+    <div class="mg-chart">
+      <svg class="chips-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="融資餘額與融券餘額近 ${rows.length} 日走勢">
+        <defs><linearGradient id="mgArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".35"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
+        ${at}<path d="${area}" fill="url(#mgArea)"/><path d="${line}" class="mg-line"/>
+        <text x="${W - R}" y="${split + 6}" text-anchor="end" class="ax">融券（張）</text>${sbars}${xl}${hits}
+      </svg>
+      <div class="faint chips-foot">上：融資餘額（億元）· 下：融券餘額（張）· 上市＋上櫃</div>
+    </div></div>`;
+  $$("#mgOverviewBody .hit").forEach((h) => {
+    h.addEventListener("mousemove", (e) => { const r = rows[+h.dataset.i]; showTip(`<div class="tt-title">${r.t}</div>融資 <b>${fmt(r.amt, 1)}</b> 億（上市 ${fmt(r.twse_amt, 1)}）<br>融券 <b>${fmt(r.short, 0)}</b> 張`, e.clientX, e.clientY); });
+    h.addEventListener("mouseleave", hideTip);
+  });
+}
+
+// ---------- ③ 散戶溫度計 ----------
+const heatHue = (u) => 195 - 195 * Math.min(u, 70) / 70; // 0% 冰藍 → 70% 以上紅
+function renderThermo() {
+  const c = state.chips, mode = chipsUI.thermoMode;
+  let list;
+  if (mode === "usage") list = c.stocks.filter((s) => s.mu != null && s.mb >= 300).sort((a, b) => b.mu - a.mu);
+  else list = c.stocks.filter((s) => s.mc > 0 && s.mb - s.mc >= 300).map((s) => ({ ...s, surge: (s.mc / (s.mb - s.mc)) * 100 })).sort((a, b) => b.surge - a.surge);
+  list = list.slice(0, 10);
+  $("#thermoBody").innerHTML = `<div class="thermo-grid">${list.map((s) => {
+    const u = s.mu ?? 0, hue = heatHue(u);
+    return `<button class="thermo" data-code="${esc(s.code)}" style="--h:${Math.min(u, 100).toFixed(1)}%; --hue:${hue.toFixed(0)}" title="${esc(s.name)}：融資使用率 ${fmt(u, 1)}%">
+      <span class="th-tube"><span class="th-fill"></span><span class="th-ticks"></span></span>
+      <span class="th-bulb">${fmt(u, u >= 10 ? 0 : 1)}%</span>
+      <b class="th-name">${esc(s.name)}</b>
+      <span class="th-sub ${dirOf(s.mc)}">${mode === "surge" ? `融資 +${fmt(s.surge, 1)}%` : `融資 ${signedLots(s.mc)} 張`}</span>
+      <span class="th-pct ${dirOf(s.pct)}">股價 ${signed(s.pct)}%</span>
+    </button>`;
+  }).join("") || `<div class="faint">目前沒有符合的股票</div>`}</div>
+  <div class="faint chips-foot">${mode === "usage" ? "融資使用率最高（只列融資 300 張以上）" : "今日融資餘額增加比例最高（前日融資 300 張以上）"} · 溫度越高代表散戶槓桿越重，股價轉弱時容易出現斷頭賣壓</div>`;
+  requestAnimationFrame(() => $$("#thermoBody .thermo").forEach((t) => t.classList.add("on")));
+}
+
+// ---------- 融資、融券、券資比排行 ----------
+function renderMgRank() {
+  const dir = chipsUI.mgDir === "up" ? 1 : -1;
+  const list = state.chips.stocks.filter((s) => s.mc != null && s.mc * dir > 0).sort((a, b) => (b.mc - a.mc) * dir).slice(0, 15);
+  $("#mgRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table compact">
+    <thead><tr><th class="left">股票</th><th>增減（張）</th><th class="c-hide">增減比</th><th class="c-hide2">融資餘額</th><th>漲跌幅</th></tr></thead>
+    <tbody>${list.map((s) => `<tr data-code="${esc(s.code)}">${stockCell(s)}
+      <td class="${dirOf(s.mc)}">${signedLots(s.mc)}</td>
+      <td class="c-hide ${dirOf(s.mc)}">${s.mb - s.mc > 0 ? `${signed((s.mc / (s.mb - s.mc)) * 100, 1)}%` : "新增"}</td>
+      <td class="c-hide2">${lots(s.mb)}</td>${pctCell(s)}</tr>`).join("")}</tbody></table></div>`;
+}
+function renderShortRank() {
+  const dir = chipsUI.shortDir === "up" ? 1 : -1;
+  const list = state.chips.stocks.filter((s) => s.sc != null && s.sc * dir > 0).sort((a, b) => (b.sc - a.sc) * dir).slice(0, 15);
+  $("#shortRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table compact">
+    <thead><tr><th class="left">股票</th><th>增減（張）</th><th class="c-hide2">融券餘額</th><th class="c-hide">券資比</th><th>漲跌幅</th></tr></thead>
+    <tbody>${list.map((s) => `<tr data-code="${esc(s.code)}">${stockCell(s)}
+      <td class="${dirOf(s.sc)}">${signedLots(s.sc)}</td><td class="c-hide2">${lots(s.sb)}</td>
+      <td class="c-hide">${s.ssr != null ? `${fmt(s.ssr, 1)}%` : "—"}</td>${pctCell(s)}</tr>`).join("")}</tbody></table></div>`;
+}
+function renderSsrRank() {
+  const list = state.chips.stocks.filter((s) => s.mb >= 500 && s.sb > 0).sort((a, b) => b.ssr - a.ssr).slice(0, 15);
+  const max = Math.max(...list.map((s) => s.ssr), 1);
+  $("#ssrRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table compact">
+    <thead><tr><th class="left">股票</th><th class="left">券資比</th><th class="c-hide">融券</th><th class="c-hide">融資</th><th>漲跌幅</th></tr></thead>
+    <tbody>${list.map((s) => `<tr data-code="${esc(s.code)}">${stockCell(s)}
+      <td class="left"><div class="val-cell">${fmt(s.ssr, 1)}%<div class="val-bar"><i style="width:${(s.ssr / max) * 100}%"></i></div></div></td>
+      <td class="c-hide">${lots(s.sb)}</td><td class="c-hide">${lots(s.mb)}</td>${pctCell(s)}</tr>`).join("")}</tbody></table></div>
+    <div class="faint chips-foot">券資比高、股價又上漲時，空方回補可能推升股價（俗稱軋空）</div>`;
+}
+
+// ---------- 個股面板的籌碼區塊 ----------
+function fillDrawerChips(code) {
+  loadChips().then((c) => {
+    const box = $("#drawerChips");
+    if (!box || box.dataset.code !== code) return; // 面板已經換成別檔
+    const s = c.byCode.get(code);
+    if (!s) { box.innerHTML = `<div class="faint">沒有這檔股票的籌碼資料</div>`; return; }
+    const row = (name, sk, bar, a5, a20) => `<div class="dc-row">
+      <span class="dc-who">${name}</span>${streakBadge(s[sk])}
+      ${barcode(s[bar], name, true)}
+      <span class="dc-sum"><small>5 日</small><b class="${dirOf(s[a5])}">${signed(s[a5], 2)}</b></span>
+      <span class="dc-sum"><small>20 日</small><b class="${dirOf(s[a20])}">${signed(s[a20], 2)}</b></span></div>`;
+    box.innerHTML = `<div class="dc-head"><b>籌碼</b><span class="faint">近 ${c.days.length} 日 · 金額為估算（億元）</span></div>
+      ${row("外資", "fs", "fbar", "fa5", "fa20")}${row("投信", "ts", "tbar", "ta5", "ta20")}
+      ${s.mb != null ? `<div class="dc-margin">
+        <div><span>融資餘額</span><b>${lots(s.mb)} 張</b><small class="${dirOf(s.mc)}">${signedLots(s.mc)}</small></div>
+        <div><span>融券餘額</span><b>${lots(s.sb)} 張</b><small class="${dirOf(s.sc)}">${signedLots(s.sc)}</small></div>
+        <div><span>券資比</span><b>${s.ssr != null ? `${fmt(s.ssr, 1)}%` : "—"}</b></div>
+        <div><span>融資使用率</span><b>${s.mu != null ? `${fmt(s.mu, 1)}%` : "—"}</b></div>
+      </div>` : `<div class="faint">這檔股票不能信用交易，沒有融資融券資料</div>`}
+      <a class="linkish dc-more" href="#/inst">看完整法人動向 →</a>`;
+  }).catch(() => { const box = $("#drawerChips"); if (box) box.innerHTML = `<div class="faint">籌碼資料讀取失敗</div>`; });
+}
+
+// ---------- 小助手位置：側欄放得下就坐在「資料狀態」上方，否則浮在內容左下角 ----------
+function placeBot() {
+  const bot = $("#tidebot"), foot = $(".sidebar-foot"), nav = $(".sidebar nav");
+  if (!bot || !foot || !nav) return;
+  const size = document.body.classList.contains("side-collapsed") ? 52 : 88;
+  const navBottom = Math.max(...$$(".sidebar nav .nav-item").map((n) => n.getBoundingClientRect().bottom));
+  const room = foot.getBoundingClientRect().top - navBottom;
+  document.body.classList.toggle("bot-float", room < size + 24);
+}
+addEventListener("resize", () => placeBot());
 
 route();
 // 進場動畫只播一次，之後移動模組不再重播

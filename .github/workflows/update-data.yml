@@ -35,7 +35,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
@@ -61,10 +61,23 @@ jobs:
           if [ "$code" -eq 3 ]; then echo "::notice::資料源尚未更新齊全，這次不發布"; exit 0; fi
           exit "$code"
 
+      - name: 抓取籌碼資料（個股法人、融資融券）
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: |
+          set +e
+          python pipeline/fetch_chips.py
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then echo "::notice::籌碼資料尚未公布，這次不更新"; exit 0; fi
+          exit "$code"
+
       - name: 提交資料更新
         id: commit
         run: |
-          paths="web/data pipeline/cache pipeline/history"
+          paths="web/data pipeline/cache pipeline/history pipeline/chips"
           if [ -z "$(git status --porcelain -- $paths)" ]; then
             echo "資料沒有變動，不需要提交。"
             echo "changed=false" >> "$GITHUB_OUTPUT"
