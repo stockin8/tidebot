@@ -155,8 +155,16 @@ def load_stocks():
             date=roc_to_iso(r["Date"]),
         ))
 
+    # 除權息當天，交易所的「漲跌」欄位是 0；改用除權息參考價計算漲跌與漲跌停
+    ex_ref = {}
+    for d in sorted({s["date"] for s in stocks}):
+        ex_ref.update(load_exdiv(d))
     for s in stocks:
-        prev = s["close"] - s["chg"]
+        ref = ex_ref.get(s["code"])
+        if ref:
+            s["chg"] = round(s["close"] - ref, 2) if s["close"] > 0 else 0.0
+            s["exdiv"] = 1
+        prev = ref or s["close"] - s["chg"]
         traded = s["close"] > 0 and s["vol"] > 0
         s["traded"] = traded
         s["pct"] = round(s["chg"] / prev * 100, 2) if traded and prev > 0 else 0.0
@@ -168,6 +176,24 @@ def load_stocks():
             elif s["close"] <= dn + 1e-6:
                 s["limit"] = -1
     return stocks
+
+
+def load_exdiv(iso: str) -> dict[str, float]:
+    """當天除權息股票的參考價 {代號: 除權息參考價}（上市＋上櫃）。抓不到時回傳空 dict。"""
+    ymd = iso.replace("-", "")
+    out: dict[str, float] = {}
+    try:
+        j = get_json(f"{TWSE_RWD}/exRight/TWT49U?startDate={ymd}&endDate={ymd}&response=json", polite=True)
+        for r in j.get("data") or []:
+            if num(r[4]) > 0:
+                out[r[1].strip()] = num(r[4])
+        d = get_json(f"https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ?startDate={iso.replace('-', '/')}&endDate={iso.replace('-', '/')}&response=json", polite=True)
+        for r in (d.get("tables") or [{}])[0].get("data") or []:
+            if roc_to_iso(r[0].strip()) == iso and num(r[4]) > 0:
+                out[r[1].strip()] = num(r[4])
+    except Exception as e:  # 除權息表讀不到時，維持交易所原本的漲跌
+        print(f"   除權息參考價讀取失敗：{e}")
+    return out
 
 
 # ---------- 大盤 ----------

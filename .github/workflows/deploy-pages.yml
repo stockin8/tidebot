@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       # 指定 main：被資料更新呼叫時，要拿到剛推上去的最新資料，而不是觸發當下的舊版本
       - uses: actions/checkout@v4
@@ -36,9 +36,20 @@ jobs:
           v=$(git rev-parse --short HEAD)
           sed -i -E "s#(assets/(styles\.css|app\.js))\"#\1?v=${v}\"#g" web/index.html
           grep -nE "assets/(styles\.css|app\.js)" web/index.html
+      # 每檔股票的 K 線歷史檔在這裡從每日行情產生，只放進網站、不進版本庫
+      - name: 產生個股歷史檔
+        run: PYTHONIOENCODING=utf-8 python3 pipeline/build_stocks.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+      # GitHub Pages 偶爾會暫時故障（例如找不到剛上傳的檔案），等一分鐘再試一次
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: 等待後重試
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

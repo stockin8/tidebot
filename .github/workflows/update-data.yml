@@ -74,10 +74,30 @@ jobs:
           if [ "$code" -eq 3 ]; then echo "::notice::籌碼資料尚未公布，這次不更新"; exit 0; fi
           exit "$code"
 
+      - name: 抓取大戶持股（集保股權分散表，每週一次）
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+          FORCE: ${{ inputs.force && '1' || '0' }}
+        run: |
+          # 集保網站偶爾連不上時不影響其他資料的發布，下次排程會再試
+          python pipeline/fetch_holders.py || echo "::warning::大戶持股資料這次沒有更新"
+
+      - name: 抓取個股日 K（全市場開高低收）
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_ohlc.py || echo "::warning::個股日 K 這次沒有更新"
+
+      - name: 更新休市日曆
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_calendar.py || echo "::warning::休市日曆這次沒有更新"
+
       - name: 提交資料更新
         id: commit
         run: |
-          paths="web/data pipeline/cache pipeline/history pipeline/chips"
+          paths="web/data pipeline/cache pipeline/history pipeline/chips pipeline/holders pipeline/ohlc"
           if [ -z "$(git status --porcelain -- $paths)" ]; then
             echo "資料沒有變動，不需要提交。"
             echo "changed=false" >> "$GITHUB_OUTPUT"
