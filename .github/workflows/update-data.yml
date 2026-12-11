@@ -5,14 +5,19 @@ name: 盤後資料更新
 
 on:
   schedule:
-    # GitHub 排程使用 UTC 時間（台北時間 = UTC + 8），實際執行可能延遲幾分鐘到半小時
-    - cron: "30 10 * * 1-5"   # 台北 18:30：第一次嘗試，資料齊全才發布
-    - cron: "30 14 * * 1-5"   # 台北 22:30：第二次嘗試（融資融券通常此時已公布）
-    - cron: "40 23 * * 1-5"   # 隔天台北 07:40：最後一次，資料不齊也發布並在網站標示
+    # GitHub 排程使用 UTC 時間（台北時間 = UTC + 8）。
+    # 實際執行常延遲，尖峰時段甚至會被略過，所以多排幾次；資料已完整時會直接跳過，不會重複提交。
+    # 避開整點，減少遇到 GitHub 排程尖峰。
+    - cron: "37 10 * * 1-5"   # 台北 18:37：法人資料約 17:30 公布，融資融券通常還沒出來
+    - cron: "43 11 * * 1-5"   # 台北 19:43：補跑
+    - cron: "47 13 * * 1-5"   # 台北 21:47：融資融券約 21:30 公布
+    - cron: "37 14 * * 1-5"   # 台北 22:37：補跑
+    - cron: "43 15 * * 1-5"   # 台北 23:43：補跑
+    - cron: "41 23 * * 1-5"   # 隔天台北 07:41：只缺次要資料（融資融券）也先發布並在網站標示
   workflow_dispatch:
     inputs:
       allow_partial:
-        description: "資料不齊也發布"
+        description: "只缺次要資料（融資融券）也發布"
         type: boolean
         default: false
       force:
@@ -44,7 +49,8 @@ jobs:
         env:
           TZ: Asia/Taipei
           PYTHONIOENCODING: utf-8
-          ALLOW_PARTIAL: ${{ (github.event.schedule == '40 23 * * 1-5' || inputs.allow_partial) && '1' || '0' }}
+          # 只缺次要資料時是否先發布，由管線依實際時間判斷（資料日隔天 06:00 後）；這裡只給手動執行用
+          ALLOW_PARTIAL: ${{ inputs.allow_partial && '1' || '0' }}
           FORCE: ${{ inputs.force && '1' || '0' }}
         run: |
           set +e

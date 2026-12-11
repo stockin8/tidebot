@@ -22,7 +22,7 @@ import math
 import ssl
 import time
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, time as dtime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -422,6 +422,7 @@ def main():
         "K 線": bool(kline) and kline[-1]["t"] == data_date,
     }
     missing = [k for k, ok in checks.items() if not ok]
+    core_missing = [k for k in missing if k not in OPTIONAL]
     print(f"   資料日 {data_date}｜上市 {n_twse} 檔、上櫃 {n_tpex} 檔｜缺少：{'、'.join(missing) or '無'}")
 
     old_file = OUT / "market.json"
@@ -433,8 +434,14 @@ def main():
         if old.get("date", "") > data_date:
             print(f"線上資料（{old.get('date')}）比這次抓到的（{data_date}）還新，略過。")
             return 0
-    if missing and not ALLOW_PARTIAL:
-        print("資料源尚未更新齊全，這次不發布（稍後的排程會再試）。")
+    # 核心資料（個股行情、指數、法人、K 線）缺任何一項都不發布，就算允許部分資料也一樣：
+    # 例如上櫃已更新、上市還沒更新時，資料日會跳到新的一天但整個上市市場是空的。
+    if core_missing:
+        print(f"核心資料尚未齊全（{'、'.join(core_missing)}），這次不發布（稍後的排程會再試）。")
+        return 3
+    # 只缺次要資料（融資融券、上市漲跌家數）：到了資料日隔天早上才允許先發布並在網站標示
+    if missing and not (ALLOW_PARTIAL or partial_ok(now, data_date)):
+        print(f"次要資料尚未公布（{'、'.join(missing)}），先不發布，等下一次排程。")
         return 3
 
     print("5/5 彙總產業與排行…")
@@ -496,7 +503,20 @@ def main():
     return 0
 
 
-# ALLOW_PARTIAL=1：資料不齊也發布（當天最後一次排程用）；FORCE=1：同一天也重新產生
+# 次要資料：晚一點才公布、缺了也不影響主要畫面；其他檢查項目都是核心資料
+OPTIONAL = {"融資融券", "上市漲跌家數"}
+PARTIAL_AFTER_HOUR = 6  # 資料日隔天幾點以後，只缺次要資料也先發布
+
+
+def partial_ok(now, data_date):
+    """是否已經晚到可以接受只缺次要資料（資料日隔天早上 6 點以後）。
+
+    用實際時間判斷，不依賴是哪一個排程觸發：GitHub 排程可能延遲好幾個小時。"""
+    cutoff = datetime.combine(date.fromisoformat(data_date) + timedelta(days=1), dtime(PARTIAL_AFTER_HOUR), TPE)
+    return now >= cutoff
+
+
+# ALLOW_PARTIAL=1：手動執行時強制允許只缺次要資料就發布（核心資料缺漏仍不發布）；FORCE=1：同一天也重新產生
 ALLOW_PARTIAL = os.environ.get("ALLOW_PARTIAL") == "1"
 FORCE = os.environ.get("FORCE") == "1"
 
