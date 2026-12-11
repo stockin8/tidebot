@@ -74,18 +74,25 @@ async function load() {
   }
 }
 
-// ---------- 時鐘與市場狀態（台北時間；未計入國定假日） ----------
+// ---------- 時鐘與市場狀態（台北時間；休市日來自證交所 data/calendar.json） ----------
+const closedDays = new Map();
+fetch("data/calendar.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((c) => {
+  (c?.closed || []).forEach((x) => closedDays.set(x.d, x.name));
+  tickClock();
+}).catch(() => {});
 function tickClock() {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Taipei", hour12: false, weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit",
+    timeZone: "Asia/Taipei", hour12: false, weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).formatToParts(new Date()).map((p) => [p.type, p.value]));
   $("#clock").textContent = `${parts.hour}:${parts.minute}:${parts.second}`;
   const mins = +parts.hour * 60 + +parts.minute;
   const weekend = parts.weekday === "Sat" || parts.weekday === "Sun";
-  const [label, cls] = weekend ? ["休市", "closed"] : mins < 9 * 60 ? ["盤前", "pre"] : mins <= 13 * 60 + 30 ? ["盤中", "open"] : ["盤後", "post"];
+  const holiday = closedDays.get(`${parts.year}-${parts.month}-${parts.day}`); // 證交所公布的休市日（國定假日等）
+  const [label, cls] = weekend || holiday ? ["休市", "closed"] : mins < 9 * 60 ? ["盤前", "pre"] : mins <= 13 * 60 + 30 ? ["盤中", "open"] : ["盤後", "post"];
   const el = $("#mktState");
   el.className = `mkt-state ${cls}`;
   el.lastElementChild.textContent = label;
+  el.title = holiday ? `今日休市：${holiday}` : weekend ? "週末休市" : "";
 }
 tickClock();
 setInterval(tickClock, 1000);
@@ -117,6 +124,10 @@ function renderAll() {
   refreshStars();
   animateCounts();
   if (chipsWaiting) { chipsWaiting = false; ensureChips(true); }
+  if (holdersWaiting) { holdersWaiting = false; ensureHolders(true); }
+  if (scrWaiting) { scrWaiting = false; ensureScreener(true); }
+  if (stkWaiting) { stkWaiting = false; ensureStockPage(); }
+  if (trackWaiting) { trackWaiting = false; ensureTrack(true); }
 }
 
 // ---------- 數字滾動動畫 ----------
@@ -896,8 +907,14 @@ $("#heatView").addEventListener("click", (e) => {
 
 // ---------- 下鑽面板 ----------
 let lastFocus = null;
+// 上層視窗（畫面中間的視窗框）。size：wide＝個股、產業；normal＝表單、清單
+const setDrawerSize = (size) => { $("#drawer").dataset.size = size; };
 function openDrawer(focusEl) {
   lastFocus = document.activeElement;
+  // 鎖住背景捲動；補上捲軸寬度，避免版面左右跳一下
+  const sbw = innerWidth - document.documentElement.clientWidth;
+  document.documentElement.style.setProperty("--sbw", `${sbw}px`);
+  document.documentElement.classList.add("modal-open");
   $("#drawer").classList.add("open");
   $("#drawer").setAttribute("aria-hidden", "false");
   $("#drawerBackdrop").classList.add("open");
@@ -907,9 +924,18 @@ function closeDrawer() {
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
   $("#drawerBackdrop").classList.remove("open");
-  lastFocus?.focus?.();
+  document.documentElement.classList.remove("modal-open");
+  lastFocus?.focus?.({ preventScroll: true });
 }
 $("#drawerClose").addEventListener("click", closeDrawer);
+$("#drawerBody").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const th = e.target.closest("[data-isort]"), tr = e.target.closest(".ind-table tr[data-code]");
+  if (th || tr) { e.preventDefault(); (th || tr).click(); }
+});
+$("#drawerActions").addEventListener("click", (e) => {
+  if (e.target.closest("[data-drawer-back]") && drawerBack) { const b = drawerBack; drawerBack = null; b.run(); }
+});
 $("#drawerBackdrop").addEventListener("click", closeDrawer);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#drawer").classList.contains("open")) closeDrawer(); });
 
@@ -929,37 +955,66 @@ function stockRows(list, { showInd = false, rank = false, inst = false, star = t
   </tr>`).join("");
 }
 
-function openIndustry(name) {
+// 產業面板：成分股精簡成 5 欄（不用左右滑），點標題排序、點一列看個股（可再回到產業）
+const IND_SORT = { k: "value", dir: -1 };
+function openIndustry(name, keepScroll = false) {
+  setDrawerSize("wide");
   const d = state.market.industries.find((x) => x.name === name);
-  const list = state.market.stocks.filter((s) => s.ind === name);
-  $("#drawerKicker").textContent = "產業";
+  const k = IND_SORT.k;
+  const list = state.market.stocks.filter((s) => s.ind === name).sort((a, b) => (a[k] - b[k]) * IND_SORT.dir);
+  const up = list.filter((s) => s.pct > 0).length, dn = list.filter((s) => s.pct < 0).length;
+  const maxV = Math.max(...list.map((s) => s.value), 0.0001);
+  const th = (key, label) => `<th data-isort="${key}" aria-sort="${k === key ? (IND_SORT.dir > 0 ? "ascending" : "descending") : "none"}" tabindex="0">${label}<span class="arrow">${k === key ? (IND_SORT.dir > 0 ? "↑" : "↓") : ""}</span></th>`;
+  const scroll = keepScroll ? $("#drawerBody").scrollTop : 0;
+  $("#drawerKicker").textContent = `產業 · ${list.length} 檔`;
   $("#drawerActions").innerHTML = "";
   $("#drawerTitle").textContent = name;
   $("#drawerStats").innerHTML = `
     <div><span>加權漲跌幅</span><b class="${dirOf(d.pct)}">${pctTxt(d.pct)}</b></div>
     <div><span>成交值</span><b>${fmt(d.value, 1)} 億</b></div>
     <div><span>法人買賣超（估）</span><b class="${dirOf(d.inst)}">${signed(d.inst, 1)} 億</b></div>`;
-  $("#drawerBody").innerHTML = `<table class="data"><thead><tr>
-      <th class="left"></th><th class="left">代號</th><th class="left">名稱</th><th>收盤</th><th>漲跌幅</th><th>成交值（億）</th><th>外資</th><th>投信</th></tr></thead>
-      <tbody>${stockRows(list, { inst: true })}</tbody></table>`;
-  openDrawer();
+  $("#drawerBody").innerHTML = `
+    <div class="ind-sum"><span><b class="up">${up}</b> 漲</span><span><b class="down">${dn}</b> 跌</span><span><b>${list.length - up - dn}</b> 平</span>
+      <span class="faint">點一列看個股 · 點標題排序</span></div>
+    <table class="data ind-table"><thead><tr>
+      <th class="left" style="width:30px"></th><th class="left">股票</th>${th("pct", "收盤／漲跌")}${th("value", "成交值（億）")}${th("fi", "外資／投信")}
+    </tr></thead><tbody>${list.map((s) => `<tr data-code="${esc(s.code)}" tabindex="0">
+      <td class="left">${starBtn(s.code, s.name)}</td>
+      <td class="left"><span class="stock-name">${esc(s.name)}</span>${s.limit === 1 ? '<span class="limit-tag up">漲停</span>' : s.limit === -1 ? '<span class="limit-tag down">跌停</span>' : ""}<div class="code">${esc(s.code)}<span class="m-only"> · 成交 ${fmt(s.value, 2)} 億</span></div></td>
+      <td><b>${fmt(s.close)}</b><div class="sub ${dirOf(s.pct)}">${arrow(s.pct)} ${signed(s.pct)}%</div></td>
+      <td><div class="val-cell">${fmt(s.value, 2)}<div class="val-bar"><i style="width:${(s.value / maxV) * 100}%"></i></div></div></td>
+      <td><div class="${dirOf(s.fi)}"><small>外</small> ${signed(s.fi, 2)}</div><div class="sub ${dirOf(s.it)}"><small>投</small> ${signed(s.it, 2)}</div></td>
+    </tr>`).join("")}</tbody></table>`;
+  $("#drawerBody").dataset.ind = name;
+  if (!$("#drawer").classList.contains("open")) openDrawer();
+  $("#drawerBody").scrollTop = scroll;
 }
 
-function openStock(code) {
+let drawerBack = null; // 個股面板的「回到上一層」（例如從產業成分股點進來）
+function openStock(code, back = null) {
+  setDrawerSize("wide");
   const s = state.market.stocks.find((x) => x.code === code);
   if (!s) return;
+  drawerBack = back;
+  $("#drawerBody").dataset.ind = "";
   const ind = state.market.industries.find((x) => x.name === s.ind);
   const rank = state.market.stocks.indexOf(s) + 1;
   $("#drawerKicker").textContent = `${s.code} · ${s.mkt} · ${s.ind}`;
   $("#drawerTitle").textContent = s.name;
-  $("#drawerActions").innerHTML = starBtn(s.code, s.name).replace('class="star', 'class="star big');
+  $("#drawerActions").innerHTML = (back ? `<button class="btn ghost sm drawer-back" data-drawer-back title="回到${esc(back.label)}">← ${esc(back.label)}</button>` : "") + starBtn(s.code, s.name).replace('class="star', 'class="star big');
   $("#drawerStats").innerHTML = `
     <div><span>收盤</span><b>${fmt(s.close)}</b></div>
     <div><span>漲跌幅</span><b class="${dirOf(s.pct)}">${pctTxt(s.pct)}</b></div>
     <div><span>成交值</span><b>${fmt(s.value, 2)} 億</b></div>`;
-  $("#drawerBody").innerHTML = `<div style="padding:18px 22px; display:flex; flex-direction:column; gap:14px; font-size:14px">
+  $("#drawerBody").innerHTML = `<div class="dm-grid"><div class="dm-col">
+      <a class="stk-cta" href="#/stock/${esc(s.code)}">
+        <span class="stk-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15V9M11 17V7M15 13V9M19 15V5"/></svg></span>
+        <span class="stk-cta-txt"><b>打開${esc(s.name)}完整頁</b><small>個股 K 線・法人籌碼・資券・大戶持股・選股檢查</small></span>
+        <span class="stk-cta-go" aria-hidden="true">→</span>
+      </a>
       ${pfStockBlock(s.code)}
       <div class="chips-block" id="drawerChips" data-code="${esc(s.code)}"><div class="skeleton" style="height:120px"></div></div>
+
       <div class="drawer-stats" style="margin-top:0">
         <div><span>外資買賣超（估）</span><b class="${dirOf(s.fi)}">${signed(s.fi, 2)} 億</b></div>
         <div><span>投信買賣超（估）</span><b class="${dirOf(s.it)}">${signed(s.it, 2)} 億</b></div>
@@ -969,12 +1024,12 @@ function openStock(code) {
       ${ind ? `<div class="muted">所屬產業「${esc(ind.name)}」今日 <b class="${dirOf(ind.pct)}">${pctTxt(ind.pct)}</b>，
         個股${s.pct > ind.pct ? "強於" : s.pct < ind.pct ? "弱於" : "持平於"}產業表現。</div>
         <button class="seg" style="padding:8px 12px; cursor:pointer; width:max-content; color:var(--text-1)" id="toInd">查看${esc(ind.name)}成分股 →</button>` : ""}
-      <div class="card" style="padding:14px; background:var(--inset); box-shadow:none">
-        <b>個股完整頁面將於第二階段推出</b>
-        <div class="faint" style="margin-top:4px">屆時會加入個股 K 線、大戶持股、財報與符合的選股規則。</div>
+      </div><div class="dm-col">
+      <div class="chips-block" id="drawerHolders" data-code="${esc(s.code)}"><div class="skeleton" style="height:160px"></div></div>
       </div></div>`;
   $("#toInd")?.addEventListener("click", () => openIndustry(ind.name));
   fillDrawerChips(s.code);
+  fillDrawerHolders(s.code);
   openDrawer();
 }
 
@@ -1194,7 +1249,23 @@ const MODULES = {
   mgRank:     { name: "融資增減排行", span: 4, page: "margin", desc: "今日融資增加、減少最多" },
   shortRank:  { name: "融券增減排行", span: 4, page: "margin", desc: "今日融券增加、減少最多" },
   ssrRank:    { name: "券資比排行",   span: 4, page: "margin", desc: "融券相對融資比例最高的股票" },
+  hdPulse:    { name: "本週大戶動態", span: 12, page: "holders", desc: "大戶比例增減家數、籌碼集中股、股東人數" },
+  tide:       { name: "大戶潮位",     span: 12, page: "holders", desc: "千張大戶持股比例的漲潮、退潮" },
+  concRank:   { name: "籌碼集中排行", span: 6, page: "holders", desc: "大戶增加、股東人數減少的股票" },
+  holdersRank:{ name: "股東人數變化", span: 6, page: "holders", desc: "股東人數減少、增加最多的股票" },
+  scrBuilder: { name: "選股條件",     span: 8, page: "screener", desc: "組合行情、法人、資券、大戶條件" },
+  scrFunnel:  { name: "潮汐篩網",     span: 4, page: "screener", desc: "每道條件之後還剩幾檔" },
+  scrResults: { name: "選股結果",     span: 12, page: "screener", desc: "符合全部條件的股票" },
+  stkKline:   { name: "個股 K 線",    span: 8, rows: 2, page: "stock", noSpace: true, desc: "個股日 K 與均線" },
+  stkInfo:    { name: "行情重點",     span: 4, page: "stock", noSpace: true, desc: "量價、區間漲跌、產業比較" },
+  stkChips:   { name: "法人籌碼",     span: 6, page: "stock", noSpace: true, desc: "外資、投信 20 日籌碼條碼" },
+  stkMargin:  { name: "融資融券",     span: 6, page: "stock", noSpace: true, desc: "資券餘額與散戶溫度" },
+  stkHolders: { name: "大戶持股",     span: 6, page: "stock", noSpace: true, desc: "股權分布與千張大戶" },
+  stkScreens: { name: "符合的選股條件", span: 6, page: "stock", noSpace: true, desc: "範本與我的策略檢查結果" },
+  track:      { name: "個股追蹤卡",   span: 12, page: "space", desc: "自選幾檔股票，每檔一張小卡：走勢、籌碼、大戶" },
 };
+// 模組的「家」：一般是所屬頁面的版面；我的空間專用的模組平常停在隱藏的停車區
+const homeEl = (id) => (MODULES[id].page === "space" ? $("#modulePark") : $(BOARDS[MODULES[id].page].el));
 const SPANS = [[4, "⅓"], [6, "½"], [8, "⅔"], [12, "全"]];
 const BOARDS = {
   overview:  { key: "ts-layout-v1", el: "#board" },
@@ -1202,6 +1273,9 @@ const BOARDS = {
   space:     { key: "ts-space", el: "#spaceBoard" },
   inst:      { key: "ts-layout-inst", el: "#instBoard" },
   margin:    { key: "ts-layout-margin", el: "#marginBoard" },
+  holders:   { key: "ts-layout-holders", el: "#holdersBoard" },
+  screener:  { key: "ts-layout-screener", el: "#screenerBoard" },
+  stock:     { key: "ts-layout-stock", el: "#stockBoard" },
 };
 const homeIds = (page) => Object.keys(MODULES).filter((k) => MODULES[k].page === page);
 function defaultBoard(name) { return { order: name === "space" ? [] : homeIds(name), span: {}, hidden: [] }; }
@@ -1226,6 +1300,7 @@ const modEl = (id) => document.querySelector(`.module[data-id="${id}"]`);
 
 function applyLayout() {
   const board = $(BOARDS[curBoard].el);
+  $$(":scope > .module", board).forEach((m) => { if (!layout.order.includes(m.dataset.id)) homeEl(m.dataset.id).appendChild(m); });
   layout.order.forEach((id) => {
     const m = modEl(id);
     board.appendChild(m);
@@ -1256,11 +1331,14 @@ function toggleSpace(id, { silent = false } = {}) {
   if (adding) sp.order.push(id);
   else {
     sp.order = sp.order.filter((x) => x !== id);
-    if (curBoard === "space") $(BOARDS[MODULES[id].page].el).appendChild(modEl(id)); // 移回原本的頁面
+    if (curBoard === "space") homeEl(id).appendChild(modEl(id)); // 移回原本的頁面
   }
   saveBoard("space");
   if (curBoard === "space") flip(() => applyLayout()); else refreshSpaceUI();
   if (adding && CHIP_MODULES.includes(id)) ensureChips(true);
+  if (adding && HOLDER_MODULES.includes(id)) ensureHolders(true);
+  if (adding && SCR_MODULES.includes(id)) ensureScreener(true);
+  if (adding && id === "track") ensureTrack(true);
   if (!silent) toast(adding ? `已加入我的空間：<b>${esc(MODULES[id].name)}</b>` : `已移出我的空間：<b>${esc(MODULES[id].name)}</b>`,
     adding && curBoard !== "space" ? { label: "前往", run: () => { location.hash = "#/space"; } } : undefined);
 }
@@ -1284,6 +1362,7 @@ const SPACE_PRESETS = [
   { name: "技術分析桌", desc: "K 線＋漲跌分布＋三大法人＋持股明細", ids: ["kline", "dist", "inst", "pfTable"] },
 ];
 function openGallery() {
+  setDrawerSize("normal");
   $("#drawerKicker").textContent = "我的空間";
   $("#drawerTitle").textContent = "模組庫";
   $("#drawerActions").innerHTML = "";
@@ -1297,7 +1376,7 @@ function openGallery() {
     <div class="gal-group"><div class="eyebrow">快速組合</div>
       ${SPACE_PRESETS.map((p, i) => `<button class="gal-preset" data-preset="${i}"><b>${esc(p.name)}</b><span class="faint">${esc(p.desc)}</span></button>`).join("")}
     </div>
-    ${group("overview", "市場總覽")}${group("inst", "籌碼 · 法人動向")}${group("margin", "籌碼 · 融資融券")}${group("portfolio", "我的持股")}
+    ${group("overview", "市場總覽")}${group("inst", "籌碼 · 法人動向")}${group("margin", "籌碼 · 融資融券")}${group("holders", "籌碼 · 大戶持股")}${group("screener", "規則選股")}${group("space", "我的空間專用")}${group("portfolio", "我的持股")}
     <p class="faint" style="padding:4px 22px 22px; font-size:12.5px; line-height:1.7">模組在畫面上只有一份：在「我的空間」看到的，跟原本頁面上的是同一個，資料與大頭釘標籤都會跟著它。各頁面的排列、寬度互不影響。</p>`;
   $$("#drawerBody [data-gal]").forEach((b) => b.addEventListener("click", () => toggleSpace(b.dataset.gal, { silent: true })));
   $$("#drawerBody [data-preset]").forEach((b) => b.addEventListener("click", () => {
@@ -1321,9 +1400,9 @@ function initModuleBars() {
         ${MODULES[id].name}
       </span>
       <span class="mod-size" role="group" aria-label="模組寬度">${SPANS.map(([v, l]) => `<button data-span="${v}" title="寬度 ${l}">${l}</button>`).join("")}</span>
-      <button class="mod-space" aria-pressed="false" title="加入我的空間">
+      ${MODULES[id].noSpace ? "" : `<button class="mod-space" aria-pressed="false" title="加入我的空間">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>
-      </button>
+      </button>`}
       <button class="mod-hide" title="隱藏模組" aria-label="隱藏 ${MODULES[id].name}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17.9 17.9A10 10 0 0 1 12 20c-7 0-10-8-10-8a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 10 8 10 8a18 18 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/></svg>
       </button>`;
@@ -1331,7 +1410,7 @@ function initModuleBars() {
     $$(".mod-size button", bar).forEach((b) => b.addEventListener("click", () => {
       layout.span[id] = +b.dataset.span; saveLayout(); flip(() => applyLayout());
     }));
-    $(".mod-space", bar).addEventListener("click", () => toggleSpace(id));
+    $(".mod-space", bar)?.addEventListener("click", () => toggleSpace(id));
     $(".mod-hide", bar).addEventListener("click", () => {
       if (curBoard === "space") { toggleSpace(id); return; }
       layout.hidden = [...new Set([...layout.hidden, id])]; saveLayout(); flip(() => applyLayout());
@@ -1739,6 +1818,7 @@ addEventListener("keydown", (e) => {
 
 // 側欄「我的標註」清單
 function openPinList() {
+  setDrawerSize("normal");
   $("#drawerKicker").textContent = "我的標註";
   $("#drawerTitle").textContent = `${pins.length} 則標籤`;
   const compact = document.body.classList.contains("pins-compact");
@@ -1878,7 +1958,7 @@ function ctxGroups(target, cx, cy) {
       { icon: "up", label: "往前移一格", disabled: idx <= 0, run: () => moveModule(id, "up") },
       { icon: "down", label: "往後移一格", disabled: idx >= visible.length - 1, run: () => moveModule(id, "down") },
       { icon: "top", label: "移到最前面", disabled: idx <= 0, run: () => moveModule(id, "top") },
-      { icon: "space", label: inSpace(id) ? "移出我的空間" : "加入我的空間", run: () => toggleSpace(id) },
+      MODULES[id].noSpace ? null : { icon: "space", label: inSpace(id) ? "移出我的空間" : "加入我的空間", run: () => toggleSpace(id) },
       { icon: "move", label: "拖曳排版模式", run: () => setEditing(true) },
       curBoard === "space" ? null : { icon: "hide", label: `隱藏「${name}」`, danger: true, run: () => { layout.hidden = [...new Set([...layout.hidden, id])]; saveLayout(); flip(() => applyLayout()); toast(`已隱藏「${name}」，可在版面編輯列加回`); } },
     ].filter(Boolean) });
@@ -2145,8 +2225,8 @@ $("#content").addEventListener("keydown", (e) => {
 // ==========================================================================
 // 頁面切換（#/ ＝ 市場總覽、#/portfolio ＝ 我的持股）
 // ==========================================================================
-const PAGES = { overview: "市場總覽", inst: "法人動向", margin: "融資融券", portfolio: "我的持股", space: "我的空間" };
-const currentPage = () => { const h = location.hash.replace(/^#\//, ""); return PAGES[h] ? h : "overview"; };
+const PAGES = { overview: "市場總覽", inst: "法人動向", margin: "融資融券", holders: "大戶持股", screener: "規則選股", stock: "個股", portfolio: "我的持股", space: "我的空間" };
+const currentPage = () => { const h = location.hash.replace(/^#\//, ""); return /^stock\/[0-9A-Za-z]+/.test(h) ? "stock" : PAGES[h] ? h : "overview"; };
 function route() {
   const pg = currentPage();
   $$(".page").forEach((p) => { p.hidden = p.dataset.page !== pg; });
@@ -2162,6 +2242,11 @@ function route() {
   closeCtx();
   useBoard(pg);
   ensureChips();
+  ensureHolders();
+  ensureScreener();
+  ensureStockPage();
+  ensureTrack();
+  if ($("#drawer").classList.contains("open")) closeDrawer();
   placeBot();
   window.scrollTo({ top: 0 });
 }
@@ -2178,6 +2263,7 @@ addEventListener("hashchange", route);
 
 // ---------- 新增／編輯一筆買進 ----------
 function openLotForm({ code = null, lotId = null } = {}) {
+  setDrawerSize("normal");
   const h = code && portfolio.find((x) => x.code === code);
   const lot = h && lotId ? h.lots.find((l) => l.id === lotId) : null;
   const s0 = code ? stockOf(code) : null;
@@ -2302,6 +2388,7 @@ function openLotForm({ code = null, lotId = null } = {}) {
 
 // ---------- 單一持股管理（買進紀錄列表） ----------
 function openHolding(code) {
+  setDrawerSize("normal");
   const h = portfolio.find((x) => x.code === code);
   if (!h || !h.lots.length) { closeDrawer(); return; }
   const p = position(h);
@@ -2383,6 +2470,20 @@ function refreshPfBadges() {
   $("#mnPfCount").textContent = n || "";
 }
 $("#drawerBody").addEventListener("click", (e) => {
+  // 產業面板：點標題排序、點一列看個股
+  const sortTh = e.target.closest("[data-isort]");
+  if (sortTh) {
+    const key = sortTh.dataset.isort;
+    IND_SORT.dir = IND_SORT.k === key ? -IND_SORT.dir : -1; IND_SORT.k = key;
+    openIndustry($("#drawerBody").dataset.ind, true); return;
+  }
+  const row = e.target.closest(".ind-table tr[data-code]");
+  if (row && !e.target.closest("[data-star]")) {
+    const ind = $("#drawerBody").dataset.ind;
+    openStock(row.dataset.code, { label: ind, run: () => openIndustry(ind) });
+    $("#drawerBody").scrollTop = 0;
+    return;
+  }
   const nw = e.target.closest("[data-pf-new]"); if (nw) openLotForm({ code: nw.dataset.pfNew });
   const mg = e.target.closest("[data-pf-manage]"); if (mg) openHolding(mg.dataset.pfManage);
 });
@@ -2458,7 +2559,7 @@ document.addEventListener("mouseover", (e) => {
 document.addEventListener("mouseout", (e) => { if (e.target instanceof Element && e.target.closest(".barcode i")) hideTip(); });
 // 籌碼表格：點一列開個股面板（星號另外處理）
 document.addEventListener("click", (e) => {
-  const tr = e.target instanceof Element ? e.target.closest(".chips-table tr[data-code], .flow-list [data-code], .thermo[data-code]") : null;
+  const tr = e.target instanceof Element ? e.target.closest(".chips-table tr[data-code], .flow-list [data-code], .thermo[data-code], .tank[data-code]") : null;
   if (tr && !document.body.classList.contains("editing")) openStock(tr.dataset.code);
 });
 
@@ -2794,6 +2895,816 @@ function placeBot() {
   document.body.classList.toggle("bot-float", room < size + 24);
 }
 addEventListener("resize", () => placeBot());
+
+// ==========================================================================
+// 大戶持股（集保戶股權分散表，每週更新）
+// 資料：data/holders.json（打開大戶持股頁、我的空間有相關模組、或打開個股面板時才載入）
+// 招牌視覺：大戶潮位（水位＝千張大戶持股比例，虛線＝上週水位）
+// ==========================================================================
+const HOLDER_MODULES = ["hdPulse", "tide", "concRank", "holdersRank"];
+const holdersUI = { tideMode: null, hrDir: "down" };
+let holdersPromise = null, holdersRendered = false, holdersWaiting = false;
+
+function loadHolders() {
+  if (!holdersPromise) {
+    holdersPromise = fetch("data/holders.json", { cache: "no-cache" })
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then((h) => {
+        h.stocks = h.stocks.map((row) => Object.fromEntries(h.stocks_fields.map((f, i) => [f, row[i]])));
+        h.byCode = new Map(h.stocks.map((x) => [x.code, x]));
+        h.hasPrev = !!h.prev_date;
+        state.holders = h;
+        return h;
+      })
+      .catch((e) => { holdersPromise = null; throw e; });
+  }
+  return holdersPromise;
+}
+const holdersVisible = () => layout.order.some((id) => HOLDER_MODULES.includes(id) && !layout.hidden.includes(id));
+function ensureHolders(force = false) {
+  if (!force && !holdersVisible()) return;
+  if (holdersRendered) return;
+  if (!state.market) { holdersWaiting = true; return; }
+  loadHolders().then(() => {
+    if (holdersRendered) return;
+    holdersRendered = true;
+    try { renderHolders(); } catch (e) { holdersRendered = false; throw e; }
+  }).catch((e) => {
+    console.error(e);
+    HOLDER_MODULES.forEach((id) => { const b = $(`#${id}Body`); if (b) b.innerHTML = `<div class="chips-err">大戶持股資料讀取失敗（${esc(e.message)}），請稍後重新整理。</div>`; });
+  });
+}
+// 只有一週資料時，週變化相關的模組顯示說明
+const needPrevNote = () => `<div class="hd-wait"><b>週變化將在下一次集保公布後出現</b>
+  <span class="faint">集保每週公布一次股權分散表，本站從 ${md(state.holders.date)} 開始累積；有兩週資料就能比較大戶增減。</span></div>`;
+const pp = (v, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), d)}`);
+
+["tideMode", "hrDir"].forEach((key) => {
+  $(`#${key}`)?.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    holdersUI[key] = b.dataset.v;
+    $$(`#${key} button`).forEach((x) => x.setAttribute("aria-pressed", x === b));
+    if (state.holders) (key === "tideMode" ? renderTide : renderHoldersRank)();
+  });
+});
+
+function renderHolders() {
+  const h = state.holders;
+  $("#holdersSub").textContent = `集保戶股權分散表 · 資料日 ${h.date.replaceAll("-", "/")}` +
+    (h.hasPrev ? `（比較 ${md(h.prev_date)}）` : "（第一週，週變化下週起顯示）") + ` · 已累積 ${h.weeks.length} 週`;
+  // 只有一週時，潮位預設看「最集中」
+  if (!holdersUI.tideMode) {
+    holdersUI.tideMode = h.hasPrev ? "rise" : "top";
+    $$("#tideMode button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === holdersUI.tideMode));
+  }
+  renderHdPulse(); renderTide(); renderConcRank(); renderHoldersRank();
+}
+
+// ---------- 本週大戶動態 ----------
+function renderHdPulse() {
+  const h = state.holders, st = h.stocks;
+  const tot = st.reduce((a, s) => a + s.holders, 0);
+  const avgBig = st.reduce((a, s) => a + s.big, 0) / st.length;
+  const cards = [
+    ["資料週", h.date.replaceAll("-", "/"), h.hasPrev ? `上一週 ${h.prev_date.replaceAll("-", "/")}` : "第一週"],
+    ["千張大戶平均持股", `${fmt(avgBig, 1)}%`, `${fmt(st.length, 0)} 檔普通股的平均`],
+  ];
+  if (h.hasPrev) {
+    const up = st.filter((s) => s.dbig > 0).length, dn = st.filter((s) => s.dbig < 0).length;
+    const dTot = st.reduce((a, s) => a + (s.dholders || 0), 0);
+    const conc = st.filter((s) => s.dbig > 0 && s.dholders < 0).length;
+    cards.push(
+      ["大戶比例 增／減", `<span class="up">${fmt(up, 0)}</span> / <span class="down">${fmt(dn, 0)}</span>`, "檔數（千張大戶持股比例）"],
+      ["籌碼集中股", `${fmt(conc, 0)} 檔`, "大戶增加、股東人數減少"],
+      ["全市場股東人次", fmt(tot, 0), `較上週 <b class="${dirOf(dTot)}">${pp(dTot, 0)}</b>`],
+    );
+  } else {
+    cards.push(["全市場股東人次", fmt(tot, 0), "各檔股東人數加總"], ["週變化", "下週起", "需要兩週資料"]);
+  }
+  $("#hdPulseBody").innerHTML = `<div class="hd-pulse">${cards.map(([k, v, sub]) => `<div><span>${k}</span><b>${v}</b><small>${sub}</small></div>`).join("")}</div>`;
+}
+
+// ---------- 大戶潮位（招牌） ----------
+function tank(s, i, prevLevel) {
+  const lvl = Math.max(0, Math.min(100, s.big)), prev = prevLevel == null ? null : Math.max(0, Math.min(100, prevLevel));
+  const H = 120;
+  return `<button class="tank" data-code="${esc(s.code)}" style="--lvl:${lvl}; --i:${i}" title="${esc(s.name)}：千張大戶持股 ${fmt(s.big, 2)}%">
+    <span class="tk-glass">
+      <span class="tk-water">
+        <svg class="tk-wave w1" viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M0 10 Q 25 0 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/></svg>
+        <svg class="tk-wave w2" viewBox="0 0 200 20" preserveAspectRatio="none"><path d="M0 10 Q 25 20 50 10 T 100 10 T 150 10 T 200 10 V20 H0Z"/></svg>
+      </span>
+      ${prev != null ? `<span class="tk-prev" style="bottom:${prev}%" title="上週 ${fmt(prevLevel, 2)}%"></span>` : ""}
+      <span class="tk-scale"><i>75</i><i>50</i><i>25</i></span>
+      <b class="tk-val"><span class="tk-num" data-to="${s.big}">0</span>%</b>
+    </span>
+    <b class="tk-name">${esc(s.name)}</b>
+    ${s.dbig != null ? `<span class="tk-chg ${dirOf(s.dbig)}">${arrow(s.dbig)} ${pp(s.dbig)}</span>` : `<span class="tk-chg faint">${esc(s.code)}</span>`}
+    <span class="tk-sub">${fmt(s.bigppl, 0)} 位大戶</span>
+  </button>`;
+}
+function renderTide() {
+  const h = state.holders, mode = holdersUI.tideMode;
+  let list;
+  if (mode !== "top" && !h.hasPrev) { $("#tideBody").innerHTML = needPrevNote(); return; }
+  const pool = h.stocks.filter((s) => s.holders >= 1000); // 太冷門的股票人數少，比例跳動大
+  if (mode === "rise") list = pool.filter((s) => s.dbig > 0).sort((a, b) => b.dbig - a.dbig);
+  else if (mode === "ebb") list = pool.filter((s) => s.dbig < 0).sort((a, b) => a.dbig - b.dbig);
+  else list = [...pool].sort((a, b) => b.big - a.big);
+  list = list.slice(0, 12);
+  $("#tideBody").innerHTML = `<div class="tank-grid">${list.map((s, i) => tank(s, i, s.dbig != null ? s.big - s.dbig : null)).join("")}</div>
+    <div class="faint chips-foot">${mode === "rise" ? "千張大戶持股比例本週增加最多（百分點）" : mode === "ebb" ? "千張大戶持股比例本週減少最多（百分點）" : "千張大戶持股比例最高"} · 只列股東 1,000 人以上的股票 · 點水箱看個股</div>`;
+  void $("#tideBody").offsetHeight;
+  requestAnimationFrame(() => $$("#tideBody .tank").forEach((t, i) => {
+    t.classList.add("on");
+    const n = $(".tk-num", t);
+    countUp(n, +n.dataset.to, 1, 1100, i * 60);
+  }));
+}
+
+// ---------- 籌碼集中排行 ----------
+function renderConcRank() {
+  const h = state.holders;
+  if (!h.hasPrev) { $("#concRankBody").innerHTML = needPrevNote(); return; }
+  const list = h.stocks.filter((s) => s.dbig > 0 && s.dholders < 0 && s.holders >= 500).sort((a, b) => b.dbig - a.dbig).slice(0, 15);
+  $("#concRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table compact">
+    <thead><tr><th class="left">股票</th><th>千張大戶</th><th>週變化</th><th class="c-hide">股東人數</th><th class="c-hide2">散戶比例</th><th>漲跌幅</th></tr></thead>
+    <tbody>${list.map((s) => `<tr data-code="${esc(s.code)}">${stockCell(s)}
+      <td>${fmt(s.big, 1)}%</td><td class="up">${pp(s.dbig)}</td>
+      <td class="c-hide down">${pp(s.dholders, 0)}</td><td class="c-hide2 ${dirOf(-s.dretail)}">${pp(s.dretail)}</td>${pctCell(s)}</tr>`).join("")
+      || `<tr><td colspan="6" class="left faint">本週沒有符合的股票</td></tr>`}</tbody></table></div>
+    <div class="faint chips-foot">週變化單位：百分點 · 只列股東 500 人以上</div>`;
+}
+
+// ---------- 股東人數變化 ----------
+function renderHoldersRank() {
+  const h = state.holders;
+  if (!h.hasPrev) { $("#holdersRankBody").innerHTML = needPrevNote(); return; }
+  const dir = holdersUI.hrDir === "down" ? -1 : 1;
+  const rate = (s) => (s.holders - s.dholders > 0 ? (s.dholders / (s.holders - s.dholders)) * 100 : 0);
+  const list = h.stocks.filter((s) => s.dholders * dir > 0 && s.holders >= 500).sort((a, b) => (rate(b) - rate(a)) * dir).slice(0, 15);
+  $("#holdersRankBody").innerHTML = `<div class="table-wrap"><table class="data chips-table compact">
+    <thead><tr><th class="left">股票</th><th>變化率</th><th>人數變化</th><th class="c-hide2">股東人數</th><th class="c-hide">千張大戶</th></tr></thead>
+    <tbody>${list.map((s) => `<tr data-code="${esc(s.code)}">${stockCell(s)}
+      <td class="${dir < 0 ? "down" : "up"}">${pp(rate(s), 1)}%</td><td>${pp(s.dholders, 0)}</td>
+      <td class="c-hide2">${fmt(s.holders, 0)}</td><td class="c-hide">${fmt(s.big, 1)}% <small class="${dirOf(s.dbig)}">${pp(s.dbig)}</small></td></tr>`).join("")}</tbody></table></div>
+    <div class="faint chips-foot">變化率＝本週股東人數較上週增減 · 只列股東 500 人以上</div>`;
+}
+
+// ---------- 個股面板：股權分布 ----------
+// 大戶持股區塊（個股面板與個股完整頁共用）
+function holdersHtml(s, h) {
+  const max = Math.max(...s.dist, 1);
+  const ser = (s.series || []).filter((v) => v != null);
+  return `<div class="dh-kpis">
+      <div><span>千張大戶</span><b>${fmt(s.big, 2)}%</b>${s.dbig != null ? `<small class="${dirOf(s.dbig)}">${arrow(s.dbig)} ${pp(s.dbig)}</small>` : ""}</div>
+      <div><span>400 張以上</span><b>${fmt(s.b400, 1)}%</b>${s.db400 != null ? `<small class="${dirOf(s.db400)}">${pp(s.db400)}</small>` : ""}</div>
+      <div><span>散戶（50 張以下）</span><b>${fmt(s.retail, 1)}%</b>${s.dretail != null ? `<small class="${dirOf(s.dretail)}">${pp(s.dretail)}</small>` : ""}</div>
+      <div><span>股東人數</span><b>${fmt(s.holders, 0)}</b>${s.dholders != null ? `<small class="${dirOf(s.dholders)}">${pp(s.dholders, 0)}</small>` : ""}</div>
+    </div>
+    <div class="dh-dist" role="img" aria-label="股權分布：各持股級距占集保庫存比例">
+      ${h.levels.map((lab, i) => `<div class="dh-row${i === 14 ? " big" : i >= 11 ? " mid" : ""}" title="${lab}：${fmt(s.ppl[i], 0)} 人，${fmt(s.dist[i], 2)}%">
+        <span class="dh-lab">${lab}</span>
+        <span class="dh-bar"><i style="--w:${((s.dist[i] / max) * 100).toFixed(1)}%; --k:${i}"></i></span>
+        <span class="dh-pct">${fmt(s.dist[i], s.dist[i] >= 10 ? 1 : 2)}%</span>
+        <span class="dh-ppl">${fmt(s.ppl[i], 0)} 人</span></div>`).join("")}
+    </div>
+    ${ser.length >= 2 ? `<div class="faint" style="font-size:12.5px">千張大戶比例近 ${ser.length} 週：${ser.map((v) => fmt(v, 1)).join(" → ")}%</div>` : ""}`;
+}
+function fillDrawerHolders(code) {
+  loadHolders().then((h) => {
+    const box = $("#drawerHolders");
+    if (!box || box.dataset.code !== code) return;
+    const s = h.byCode.get(code);
+    if (!s) { box.innerHTML = `<div class="faint">沒有這檔股票的集保資料</div>`; return; }
+    box.innerHTML = `<div class="dc-head"><b>大戶持股</b><span class="faint">集保 ${md(h.date)} · 每週更新</span></div>
+      ${holdersHtml(s, h)}<a class="linkish dc-more" href="#/holders">看大戶潮位 →</a>`;
+  }).catch(() => { const box = $("#drawerHolders"); if (box) box.innerHTML = `<div class="faint">大戶持股資料讀取失敗</div>`; });
+}
+
+// ==========================================================================
+// 規則選股：組合行情、法人、資券、大戶條件（全部在瀏覽器裡計算）
+// 需要 market.json＋chips.json＋holders.json，打開選股頁時才載入後兩者
+// ==========================================================================
+const SCR_MODULES = ["scrBuilder", "scrFunnel", "scrResults"];
+const SCR_KEY = "ts-screener", SCR_SAVED = "ts-screener-saved";
+const SCR_FIELDS = [
+  { g: "行情", k: "close", l: "收盤價", u: "元", d: 2, get: (r) => r.m.close },
+  { g: "行情", k: "pct", l: "漲跌幅", u: "%", d: 2, get: (r) => r.m.pct },
+  { g: "行情", k: "value", l: "成交值", u: "億", d: 2, get: (r) => r.m.value },
+  { g: "行情", k: "mkt", l: "市場", cat: () => ["上市", "上櫃"], get: (r) => r.m.mkt },
+  { g: "行情", k: "ind", l: "產業", cat: () => [...new Set(state.market.stocks.map((s) => s.ind))].sort((a, b) => a.localeCompare(b, "zh-Hant")), get: (r) => r.m.ind },
+  { g: "法人", k: "fs", l: "外資連續買賣超", u: "天", d: 0, hint: "正數＝連買天數、負數＝連賣天數" },
+  { g: "法人", k: "ts", l: "投信連續買賣超", u: "天", d: 0, hint: "正數＝連買天數、負數＝連賣天數" },
+  { g: "法人", k: "f1", l: "外資今日買賣超", u: "張", d: 0 },
+  { g: "法人", k: "t1", l: "投信今日買賣超", u: "張", d: 0 },
+  { g: "法人", k: "fa5", l: "外資 5 日累計", u: "億", d: 2 },
+  { g: "法人", k: "ta5", l: "投信 5 日累計", u: "億", d: 2 },
+  { g: "法人", k: "fa20", l: "外資 20 日累計", u: "億", d: 2 },
+  { g: "法人", k: "ta20", l: "投信 20 日累計", u: "億", d: 2 },
+  { g: "資券", k: "mc", l: "融資增減", u: "張", d: 0 },
+  { g: "資券", k: "mcp", l: "融資增減比", u: "%", d: 2, get: (r) => (r.c && r.c.mb != null && r.c.mb - r.c.mc > 0 ? (r.c.mc / (r.c.mb - r.c.mc)) * 100 : null) },
+  { g: "資券", k: "mu", l: "融資使用率", u: "%", d: 1 },
+  { g: "資券", k: "sc", l: "融券增減", u: "張", d: 0 },
+  { g: "資券", k: "ssr", l: "券資比", u: "%", d: 1 },
+  { g: "大戶", k: "big", l: "千張大戶持股比例", u: "%", d: 2 },
+  { g: "大戶", k: "dbig", l: "千張大戶週變化", u: "百分點", d: 2, weekly: true },
+  { g: "大戶", k: "retail", l: "散戶持股比例", u: "%", d: 1 },
+  { g: "大戶", k: "dholders", l: "股東人數週變化", u: "人", d: 0, weekly: true },
+];
+SCR_FIELDS.forEach((f) => {
+  if (!f.get) f.get = f.g === "法人" || f.g === "資券" ? (r) => r.c?.[f.k] ?? null : (r) => r.h?.[f.k] ?? null;
+});
+const SCR_F = Object.fromEntries(SCR_FIELDS.map((f) => [f.k, f]));
+const SCR_OPS = { ">=": "≥", "<=": "≤", ">": "＞", "<": "＜", is: "是", not: "不是" };
+const SCR_PRESETS = [
+  { name: "法人連買、散戶退場", desc: "外資連買 3 天以上，融資同時減少", conds: [{ k: "fs", op: ">=", v: 3 }, { k: "mc", op: "<", v: 0 }] },
+  { name: "土洋同步買", desc: "外資、投信近 5 日都買超，成交值 1 億以上", conds: [{ k: "fa5", op: ">", v: 0 }, { k: "ta5", op: ">", v: 0 }, { k: "value", op: ">=", v: 1 }] },
+  { name: "投信認養", desc: "投信連買 3 天以上，近 20 日累計買超", conds: [{ k: "ts", op: ">=", v: 3 }, { k: "ta20", op: ">", v: 0 }] },
+  { name: "軋空候選", desc: "券資比 20% 以上，今天上漲", conds: [{ k: "ssr", op: ">=", v: 20 }, { k: "pct", op: ">", v: 0 }] },
+  { name: "大戶吸籌", desc: "千張大戶比例上升、股東人數減少（需兩週集保資料）", conds: [{ k: "dbig", op: ">", v: 0 }, { k: "dholders", op: "<", v: 0 }] },
+  { name: "強勢放量", desc: "漲 3% 以上、成交值 5 億以上、外資今日買超", conds: [{ k: "pct", op: ">=", v: 3 }, { k: "value", op: ">=", v: 5 }, { k: "f1", op: ">", v: 0 }] },
+];
+const scr = (() => {
+  try { const x = JSON.parse(localStorage.getItem(SCR_KEY)); if (x && Array.isArray(x.conds)) return x; } catch { /* 用預設 */ }
+  return { conds: SCR_PRESETS[0].conds.map((c) => ({ ...c })), sort: null };
+})();
+let scrRows = null, scrWaiting = false, scrRendered = false;
+const saveScr = () => localStorage.setItem(SCR_KEY, JSON.stringify(scr));
+const loadSaved = () => { try { return JSON.parse(localStorage.getItem(SCR_SAVED)) || []; } catch { return []; } };
+
+const scrVisible = () => layout.order.some((id) => SCR_MODULES.includes(id) && !layout.hidden.includes(id));
+function ensureScreener(force = false) {
+  if (!force && !scrVisible()) return;
+  if (scrRendered) return;
+  if (!state.market) { scrWaiting = true; return; }
+  Promise.all([loadChips(), loadHolders()]).then(([c, h]) => {
+    if (scrRendered) return;
+    scrRows = state.market.stocks.map((m) => ({ m, c: c.byCode.get(m.code), h: h.byCode.get(m.code) }));
+    scrRendered = true;
+    renderScrBuilder(); runScreener();
+  }).catch((e) => {
+    console.error(e);
+    SCR_MODULES.forEach((id) => { const b = $(`#${id}Body`); if (b) b.innerHTML = `<div class="chips-err">選股資料讀取失敗（${esc(e.message)}），請稍後重新整理。</div>`; });
+  });
+}
+
+// 條件是否成立（資料缺漏一律不成立）
+function scrTest(r, c) {
+  const f = SCR_F[c.k], x = f.get(r);
+  if (x == null) return false;
+  if (f.cat) return c.op === "not" ? x !== c.v : x === c.v;
+  const v = +c.v;
+  if (c.v === "" || Number.isNaN(v)) return true; // 還沒填數值的條件先不篩
+  return c.op === ">=" ? x >= v : c.op === "<=" ? x <= v : c.op === ">" ? x > v : x < v;
+}
+const condText = (c) => {
+  const f = SCR_F[c.k];
+  return f.cat ? `${f.l}${SCR_OPS[c.op]}「${c.v}」` : `${f.l} ${SCR_OPS[c.op]} ${c.v === "" ? "?" : fmt(+c.v, Number.isInteger(+c.v) ? 0 : 2)}${f.u === "%" ? "%" : ` ${f.u}`}`;
+};
+
+// ---------- 條件建立 ----------
+function fieldOptions(sel) {
+  const groups = [...new Set(SCR_FIELDS.map((f) => f.g))];
+  return groups.map((g) => `<optgroup label="${g}">${SCR_FIELDS.filter((f) => f.g === g).map((f) => `<option value="${f.k}" ${f.k === sel ? "selected" : ""}>${f.l}</option>`).join("")}</optgroup>`).join("");
+}
+function condRow(c, i) {
+  const f = SCR_F[c.k];
+  const ops = f.cat ? ["is", "not"] : [">=", "<=", ">", "<"];
+  const val = f.cat
+    ? `<select data-f="v" aria-label="值">${f.cat().map((o) => `<option ${o === c.v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+    : `<input data-f="v" type="number" step="any" inputmode="decimal" value="${esc(String(c.v))}" aria-label="數值">`;
+  return `<div class="scr-row" data-i="${i}">
+    <span class="scr-n">${i + 1}</span>
+    <select data-f="k" aria-label="欄位">${fieldOptions(c.k)}</select>
+    <select data-f="op" aria-label="比較">${ops.map((o) => `<option value="${o}" ${o === c.op ? "selected" : ""}>${SCR_OPS[o]}</option>`).join("")}</select>
+    ${val}<span class="scr-unit">${f.cat ? "" : esc(f.u)}</span>
+    <span class="scr-pass" data-pass="${i}"></span>
+    <button class="icon-btn sm" data-del="${i}" title="刪除這個條件" aria-label="刪除條件 ${i + 1}">✕</button>
+    ${f.hint ? `<span class="scr-hint">${esc(f.hint)}</span>` : ""}
+    ${f.weekly && !state.holders?.hasPrev ? `<span class="scr-hint warn">集保目前只有一週資料，週變化下週起才有數字</span>` : ""}
+  </div>`;
+}
+function renderScrBuilder() {
+  const saved = loadSaved();
+  $("#scrBuilderBody").innerHTML = `
+    <div class="scr-presets"><span class="eyebrow">快速範本</span>
+      ${SCR_PRESETS.map((p, i) => `<button class="chip-btn" data-preset="${i}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join("")}</div>
+    <div class="scr-conds">${scr.conds.map(condRow).join("") || `<div class="faint scr-empty">還沒有條件，選一個範本或按「新增條件」開始</div>`}</div>
+    <div class="scr-actions">
+      <button class="btn ghost sm" data-add>＋ 新增條件</button>
+      <button class="btn ghost sm" data-clear ${scr.conds.length ? "" : "disabled"}>清除全部</button>
+      <span class="scr-spacer"></span>
+      <input class="scr-name" id="scrName" maxlength="20" placeholder="為這組條件命名" aria-label="策略名稱">
+      <button class="btn primary sm" data-save ${scr.conds.length ? "" : "disabled"}>儲存策略</button>
+    </div>
+    ${saved.length ? `<div class="scr-saved"><span class="eyebrow">我的策略</span>${saved.map((x, i) => `<span class="scr-chip"><button data-load="${i}" title="${esc(x.conds.map(condText).join("、"))}">${esc(x.name)}</button><button data-unsave="${i}" aria-label="刪除策略 ${esc(x.name)}" title="刪除">✕</button></span>`).join("")}</div>` : ""}`;
+}
+let scrTimer = 0;
+$("#scrBuilderBody").addEventListener("input", (e) => {
+  const row = e.target.closest(".scr-row");
+  if (!row || e.target.dataset.f !== "v" || e.target.tagName !== "INPUT") return;
+  scr.conds[+row.dataset.i].v = e.target.value;
+  clearTimeout(scrTimer);
+  scrTimer = setTimeout(() => { saveScr(); runScreener(); }, 220); // 打字時不重畫條件列，避免游標跳走
+});
+$("#scrBuilderBody").addEventListener("change", (e) => {
+  const row = e.target.closest(".scr-row");
+  if (!row) return;
+  const c = scr.conds[+row.dataset.i], f = e.target.dataset.f;
+  if (f === "k") {
+    const nf = SCR_F[e.target.value];
+    c.k = nf.k; c.op = nf.cat ? "is" : ">="; c.v = nf.cat ? nf.cat()[0] : 0;
+    renderScrBuilder();
+  } else if (f === "op") c.op = e.target.value;
+  else if (f === "v") c.v = e.target.value;
+  saveScr(); runScreener();
+});
+$("#scrBuilderBody").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.preset != null) {
+    const p = SCR_PRESETS[+t.dataset.preset];
+    scr.conds = p.conds.map((c) => ({ ...c })); scr.sort = null;
+    toast(`已套用範本：<b>${esc(p.name)}</b>`);
+  } else if (t.dataset.add != null) scr.conds.push({ k: "fs", op: ">=", v: 3 });
+  else if (t.dataset.del != null) scr.conds.splice(+t.dataset.del, 1);
+  else if (t.dataset.clear != null) { scr.conds = []; scr.sort = null; }
+  else if (t.dataset.save != null) {
+    const name = $("#scrName").value.trim() || `我的策略 ${loadSaved().length + 1}`;
+    const saved = loadSaved().filter((x) => x.name !== name);
+    saved.push({ name, conds: scr.conds.map((c) => ({ ...c })) });
+    localStorage.setItem(SCR_SAVED, JSON.stringify(saved));
+    toast(`已儲存策略：<b>${esc(name)}</b>`);
+  } else if (t.dataset.load != null) {
+    const x = loadSaved()[+t.dataset.load];
+    scr.conds = x.conds.map((c) => ({ ...c })); scr.sort = null;
+    toast(`已載入策略：<b>${esc(x.name)}</b>`);
+  } else if (t.dataset.unsave != null) {
+    const saved = loadSaved(), [gone] = saved.splice(+t.dataset.unsave, 1);
+    localStorage.setItem(SCR_SAVED, JSON.stringify(saved));
+    toast(`已刪除策略：<b>${esc(gone.name)}</b>`, { label: "復原", run: () => { localStorage.setItem(SCR_SAVED, JSON.stringify([...loadSaved(), gone])); renderScrBuilder(); } });
+  } else return;
+  saveScr(); renderScrBuilder(); runScreener();
+});
+
+// ---------- 執行：逐步篩選 ----------
+function runScreener() {
+  if (!scrRows) return;
+  const steps = [{ label: "全部普通股", n: scrRows.length }];
+  let list = scrRows;
+  scr.conds.forEach((c, i) => {
+    list = list.filter((r) => scrTest(r, c));
+    steps.push({ label: condText(c), n: list.length });
+    const el = $(`[data-pass="${i}"]`);
+    if (el) el.textContent = `剩 ${fmt(list.length, 0)} 檔`;
+  });
+  renderScrFunnel(steps);
+  renderScrResults(list);
+  $("#scrSub").textContent = `資料：行情 ${md(state.market.date)} · 籌碼 ${md(state.chips.date)} · 集保 ${md(state.holders.date)} · 條件都在你的瀏覽器裡計算`;
+}
+
+// 潮汐篩網：每一道條件後還剩多少檔，水位一層一層往下降
+function renderScrFunnel(steps) {
+  const max = steps[0].n || 1;
+  const box = $("#scrFunnelBody");
+  const old = $$(".fn-bar i", box).map((i) => i.style.getPropertyValue("--w"));
+  box.innerHTML = `<div class="funnel">${steps.map((s, i) => {
+    const w = s.n ? Math.max((Math.sqrt(s.n / max)) * 100, 3) : 0; // 開根號：檔數少時也看得出差異
+    return `<div class="fn-step${i === steps.length - 1 ? " last" : ""}" style="--k:${i}">
+      <div class="fn-label"><span>${i ? `${i}. ` : ""}${esc(s.label)}</span><b>${fmt(s.n, 0)}</b></div>
+      <div class="fn-bar"><i style="--w:${old[i] || "0%"}" data-w="${w.toFixed(1)}%"></i></div>
+    </div>`;
+  }).join("")}</div>
+  <div class="fn-result"><span>符合全部條件</span><b>${fmt(steps[steps.length - 1].n, 0)}</b><span>檔</span></div>`;
+  void box.offsetHeight;
+  requestAnimationFrame(() => $$(".fn-bar i", box).forEach((i) => i.style.setProperty("--w", i.dataset.w)));
+}
+
+// 結果表：基本欄位＋條件用到的欄位
+function renderScrResults(list) {
+  const extra = [...new Set(scr.conds.map((c) => c.k))].filter((k) => !["close", "pct", "mkt", "ind"].includes(k));
+  const cols = [
+    { k: "close", l: "收盤", v: (r) => r.m.close, f: (r) => fmt(r.m.close) },
+    { k: "pct", l: "漲跌幅", v: (r) => r.m.pct, f: (r) => `<span class="chg-pill ${dirOf(r.m.pct)}">${arrow(r.m.pct)} ${signed(r.m.pct)}%</span>` },
+    ...extra.map((k) => {
+      const fd = SCR_F[k];
+      return { k, l: `${fd.l}${fd.u ? `（${fd.u}）` : ""}`, v: (r) => fd.get(r), f: (r) => { const x = fd.get(r); return x == null ? "—" : `<span class="${fd.d === 0 && /買賣超|增減|連續|變化/.test(fd.l) ? dirOf(x) : ""}">${/買賣超|增減|累計|變化|連續/.test(fd.l) ? signed(x, fd.d) : fmt(x, fd.d)}</span>`; } };
+    }),
+  ];
+  const srt = scr.sort && cols.some((c) => c.k === scr.sort.k) ? scr.sort : { k: extra[0] || "pct", dir: -1 };
+  const sorted = [...list].sort((a, b) => {
+    const x = cols.find((c) => c.k === srt.k).v(a), y = cols.find((c) => c.k === srt.k).v(b);
+    return ((x ?? -Infinity) - (y ?? -Infinity)) * srt.dir;
+  });
+  const shown = sorted.slice(0, 300);
+  $("#scrResTitle").innerHTML = `<span class="dot" aria-hidden="true"></span>選股結果 <span class="scr-count">${fmt(list.length, 0)} 檔</span>`;
+  if (!scr.conds.length) { $("#scrResultsBody").innerHTML = `<div class="faint scr-empty">加上條件後，符合的股票會列在這裡</div>`; return; }
+  if (!list.length) { $("#scrResultsBody").innerHTML = `<div class="faint scr-empty">沒有股票符合全部條件，試著放寬其中一個條件</div>`; return; }
+  $("#scrResultsBody").innerHTML = `<div class="table-wrap"><table class="data chips-table scr-table">
+    <thead><tr><th class="left" style="width:34px"></th><th class="left">股票</th>${cols.map((c) => `<th data-sort="${c.k}" aria-sort="${srt.k === c.k ? (srt.dir > 0 ? "ascending" : "descending") : "none"}" tabindex="0">${esc(c.l)}<span class="arrow">${srt.k === c.k ? (srt.dir > 0 ? "↑" : "↓") : ""}</span></th>`).join("")}</tr></thead>
+    <tbody>${shown.map((r) => `<tr data-code="${esc(r.m.code)}"><td class="left">${starBtn(r.m.code, r.m.name)}</td>${stockCell(r.m)}${cols.map((c) => `<td>${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody>
+  </table></div>${list.length > shown.length ? `<div class="faint chips-foot">只顯示排序前 ${shown.length} 檔，共 ${fmt(list.length, 0)} 檔符合</div>` : ""}`;
+  $$("#scrResultsBody th[data-sort]").forEach((th) => {
+    const go = () => { const k = th.dataset.sort; scr.sort = { k, dir: srt.k === k ? -srt.dir : -1 }; saveScr(); renderScrResults(list); };
+    th.addEventListener("click", go);
+    th.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  });
+}
+
+// ==========================================================================
+// 個股完整頁（#/stock/代號）
+// 行情與 K 線：data/stocks/代號.json（發佈時由每日行情產生）；籌碼、大戶、選股沿用各自的資料
+// 這頁的模組跟著「目前看的股票」，所以不能加入我的空間
+// ==========================================================================
+const STOCK_MODULES = ["stkKline", "stkInfo", "stkChips", "stkMargin", "stkHolders", "stkScreens"];
+const STK = { code: null, data: null, win: null, hover: null, drag: null, token: 0 };
+const stockCode = () => (location.hash.match(/^#\/stock\/([0-9A-Za-z]+)/) || [])[1] || null;
+let stkWaiting = false;
+
+function ensureStockPage() {
+  const code = stockCode();
+  if (!code) return;
+  if (!state.market) { stkWaiting = true; return; }
+  const m = state.market.stocks.find((s) => s.code === code);
+  if (!m) {
+    $("#stkHead").innerHTML = `<div class="card hd-wait"><b>找不到股票「${esc(code)}」</b><span class="faint">本站目前收錄上市、上櫃普通股，請用上方搜尋重新查詢。</span></div>`;
+    STOCK_MODULES.forEach((id) => { const b = $(`#${id}Body`); if (b) b.innerHTML = ""; });
+    return;
+  }
+  document.title = `${m.name} ${m.code} · TideBot 潮汐機器人`;
+  $(".page-title").textContent = `${m.name}`;
+  renderStkHead(m);
+  if (STK.code !== code) {
+    STK.code = code; STK.data = null; STK.win = null; STK.drawn = false;
+    STOCK_MODULES.forEach((id) => { const b = $(`#${id}Body`); if (b) b.innerHTML = `<div class="skeleton" style="height:220px"></div>`; });
+  }
+  const token = ++STK.token;
+  fetch(`data/stocks/${code}.json`, { cache: "no-cache" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      if (token !== STK.token) return; // 已經換成別檔
+      STK.data = d;
+      renderStkKline(); renderStkInfo(m);
+    });
+  loadChips().then(() => { if (token === STK.token) { renderStkChips(m); renderStkMargin(m); } }).catch(() => { $("#stkChipsBody").innerHTML = `<div class="faint">籌碼資料讀取失敗</div>`; });
+  loadHolders().then((h) => {
+    if (token !== STK.token) return;
+    const s = h.byCode.get(code);
+    $("#stkHoldersBodySub").textContent = `集保戶股權分散表 · 資料日 ${md(h.date)} · 每週更新`;
+    $("#stkHoldersBody").innerHTML = s ? holdersHtml(s, h) : `<div class="faint">沒有這檔股票的集保資料</div>`;
+  }).catch(() => { $("#stkHoldersBody").innerHTML = `<div class="faint">大戶持股資料讀取失敗</div>`; });
+  Promise.all([loadChips(), loadHolders()]).then(([c, h]) => { if (token === STK.token) renderStkScreens({ m, c: c.byCode.get(code), h: h.byCode.get(code) }); }).catch(() => {});
+}
+
+function renderStkHead(m) {
+  const held = portfolio.some((h) => h.code === m.code && h.lots.length);
+  $("#stkHead").innerHTML = `
+    <div class="stk-id">
+      <div class="eyebrow">${esc(m.code)} · ${esc(m.mkt)} · ${esc(m.ind)}</div>
+      <h1 class="page-h1" id="stkTitle">${esc(m.name)}</h1>
+      <button class="linkish stk-back" data-stk-back>← 返回上一頁</button>
+    </div>
+    <div class="stk-price">
+      <b class="${dirOf(m.pct)}">${fmt(m.close)}</b>
+      <span class="chg-pill ${dirOf(m.pct)}">${arrow(m.pct)} ${signed(m.chg)}（${signed(m.pct)}%）</span>
+      <small class="faint">${m.limit === 1 ? '<span class="limit-tag up">漲停</span> ' : m.limit === -1 ? '<span class="limit-tag down">跌停</span> ' : ""}${state.market.date.replaceAll("-", "/")} 收盤 · 成交值 ${fmt(m.value, 2)} 億</small>
+    </div>
+    <div class="stk-actions">
+      ${starBtn(m.code, m.name).replace('class="star', 'class="star big')}
+      <button class="btn ghost stk-track ${isTracked(m.code) ? "on" : ""}" data-stk-track aria-pressed="${isTracked(m.code)}" title="${isTracked(m.code) ? "已在追蹤卡（點一下移出）" : "加入我的空間的追蹤卡"}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>${isTracked(m.code) ? '<path d="m14 17.5 2.2 2.2 4.3-4.6"/>' : '<path d="M17.5 14v7M14 17.5h7"/>'}</svg>
+        ${isTracked(m.code) ? "已追蹤" : "追蹤"}</button>
+      <button class="btn ${held ? "ghost" : "primary"}" data-stk-pf>${held ? "管理我的持股" : "＋ 加入持股"}</button>
+    </div>`;
+}
+$("#stkHead").addEventListener("click", (e) => {
+  if (e.target.closest("[data-stk-back]")) { history.length > 1 ? history.back() : goPage("overview"); return; }
+  if (e.target.closest("[data-stk-track]")) { toggleTrack(STK.code); return; }
+  if (e.target.closest("[data-stk-pf]")) {
+    const code = STK.code;
+    portfolio.some((h) => h.code === code && h.lots.length) ? openHolding(code) : openLotForm({ code });
+  }
+});
+
+// ---------- 個股 K 線（自繪 SVG：K 棒＋均線＋成交量，滾輪縮放、拖曳平移） ----------
+function stkSetRange(v) {
+  const n = STK.data?.t.length || 0;
+  STK.win = [Math.max(0, v === "all" ? 0 : n - +v), n];
+}
+function renderStkKline() {
+  const box = $("#stkKlineBody"), d = STK.data;
+  if (!d || d.t.length < 2) {
+    box.innerHTML = `<div class="hd-wait"><b>這檔股票的 K 線資料還在累積中</b><span class="faint">個股日 K 從本站開始收集的日子起算，資料會每天增加。</span></div>`;
+    return;
+  }
+  const n = d.t.length;
+  if (!STK.win) stkSetRange($("#stkRange button[aria-pressed='true']")?.dataset.v || "126");
+  const [a, b] = STK.win;
+  const ma = (k) => d.c.map((_, i) => (i + 1 >= k ? d.c.slice(i + 1 - k, i + 1).reduce((x, y) => x + y, 0) / k : null));
+  const MA = { 5: ma(5), 20: ma(20), 60: ma(60) };
+  const W = Math.max(box.clientWidth, 320), PH = 250, VH = 64, GAP = 14, L = 6, R = 58, T = 26, B = 20;
+  const H = T + PH + GAP + VH + B;
+  const idx = [...Array(b - a).keys()].map((i) => a + i);
+  let hi = Math.max(...idx.map((i) => d.h[i])), lo = Math.min(...idx.map((i) => d.l[i]));
+  idx.forEach((i) => [5, 20, 60].forEach((k) => { const v = MA[k][i]; if (v != null) { hi = Math.max(hi, v); lo = Math.min(lo, v); } }));
+  const pad = (hi - lo) * 0.06 || hi * 0.01;
+  hi += pad; lo -= pad;
+  const step = (W - L - R) / (b - a), bw = Math.max(Math.min(step * 0.68, 14), 1);
+  const X = (i) => L + step * (i - a) + step / 2, Y = (v) => T + PH * (1 - (v - lo) / (hi - lo));
+  const vmax = Math.max(...idx.map((i) => d.v[i]), 1), VY = (v) => T + PH + GAP + VH * (1 - v / vmax);
+  const ticks = niceTicks(lo, hi, 5);
+  const grid = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" class="gl"/><text x="${W - R + 6}" y="${Y(t) + 4}" class="ax">${fmt(t, t >= 100 ? 0 : 2)}</text>`).join("");
+  const candles = idx.map((i) => {
+    const up = d.c[i] > d.o[i] || (d.c[i] === d.o[i] && i > 0 && d.c[i] >= d.c[i - 1]);
+    const cls = d.c[i] === d.o[i] && i > 0 && d.c[i] === d.c[i - 1] ? "flat" : up ? "up" : "down";
+    const x = X(i), y1 = Y(Math.max(d.o[i], d.c[i])), y2 = Y(Math.min(d.o[i], d.c[i]));
+    return `<line class="wick ${cls}" x1="${x}" x2="${x}" y1="${Y(d.h[i])}" y2="${Y(d.l[i])}"/>
+      <rect class="body ${cls}" x="${(x - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(y2 - y1, 1).toFixed(1)}"/>
+      <rect class="vol ${cls}" x="${(x - bw / 2).toFixed(1)}" y="${VY(d.v[i]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(T + PH + GAP + VH - VY(d.v[i])).toFixed(1)}"/>`;
+  }).join("");
+  const line = (k) => { const pts = idx.filter((i) => MA[k][i] != null).map((i) => `${X(i).toFixed(1)},${Y(MA[k][i]).toFixed(1)}`); return pts.length > 1 ? `<polyline class="ma ma${k}" points="${pts.join(" ")}"/>` : ""; };
+  const every = Math.ceil((b - a) / Math.max(Math.floor((W - L - R) / 80), 2));
+  const xl = idx.filter((i, k) => k % every === 0).map((i) => `<text x="${X(i)}" y="${H - 4}" text-anchor="middle" class="ax">${d.t[i].slice(2).replaceAll("-", "/")}</text>`).join("");
+  const hv = STK.hover != null && STK.hover >= a && STK.hover < b ? STK.hover : b - 1;
+  const legend = (i) => `<tspan class="lg-d">${d.t[i]}</tspan>${W < 560 ? "" : `　開 ${fmt(d.o[i])}　高 ${fmt(d.h[i])}　低 ${fmt(d.l[i])}`}　收 <tspan class="${i > 0 ? dirOf(d.c[i] - d.c[i - 1]) : ""}">${fmt(d.c[i])}${i > 0 ? `（${signed(((d.c[i] - d.c[i - 1]) / d.c[i - 1]) * 100)}%）` : ""}</tspan>　量 ${fmt(d.v[i], 0)} 張`;
+  const malegend = (i) => [5, 20, 60].map((k) => `<tspan class="ma-t ma${k}">MA${k} ${MA[k][i] != null ? fmt(MA[k][i]) : "—"}</tspan>`).join("　");
+  box.innerHTML = `<svg class="chips-svg stk-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="個股日 K 線圖">
+    ${grid}<line x1="${L}" x2="${W - R}" y1="${T + PH + GAP}" y2="${T + PH + GAP}" class="gl"/>
+    <g class="${STK.drawn ? "" : "reveal-x"}">${candles}${line(5)}${line(20)}${line(60)}</g>
+    <line class="xhair" x1="${X(hv)}" x2="${X(hv)}" y1="${T}" y2="${T + PH + GAP + VH}"/>
+    <text x="${L}" y="12" class="stk-legend">${legend(hv)}</text>
+    <text x="${L}" y="${T + 10}" class="stk-legend">${malegend(hv)}</text>
+    <text x="${W - R + 6}" y="${T + PH + GAP + 10}" class="ax">量</text>
+    ${xl}
+    <rect class="stk-hit" x="${L}" y="${T}" width="${W - L - R}" height="${PH + GAP + VH}"/>
+  </svg>
+  <div class="faint chips-foot">${d.t[0]} 起共 ${n} 個交易日 · 原始成交價（未還原除權息）· 滾輪縮放、拖曳平移、雙擊還原</div>`;
+  STK.drawn = true;
+  const svg = $("svg", box), hit = $(".stk-hit", svg);
+  const toIdx = (cx) => { const r = svg.getBoundingClientRect(); const x = ((cx - r.left) / r.width) * W; return Math.min(b - 1, Math.max(a, Math.floor(a + (x - L) / step))); };
+  hit.addEventListener("pointermove", (e) => {
+    if (STK.drag) return;
+    const i = toIdx(e.clientX);
+    if (i !== STK.hover) { STK.hover = i; renderStkKline(); }
+  });
+  hit.addEventListener("pointerleave", () => { if (!STK.drag && STK.hover != null) { STK.hover = null; renderStkKline(); } });
+  hit.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const span = b - a, c = toIdx(e.clientX), f = (c - a) / span;
+    const ns = Math.max(20, Math.min(n, Math.round(span * (e.deltaY > 0 ? 1.15 : 0.87))));
+    let na = Math.round(c - f * ns); na = Math.max(0, Math.min(n - ns, na));
+    STK.win = [na, na + ns]; renderStkKline();
+  }, { passive: false });
+  hit.addEventListener("pointerdown", (e) => {
+    if (isEditing()) return;
+    STK.drag = { x: e.clientX, win: [...STK.win], per: svg.getBoundingClientRect().width / (b - a) };
+    try { hit.setPointerCapture(e.pointerId); } catch { /* 拖曳改由 window 的 pointermove 處理，抓不到指標也沒關係 */ }
+  });
+  hit.addEventListener("pointerup", () => { STK.drag = null; });
+  hit.addEventListener("pointercancel", () => { STK.drag = null; });
+  hit.addEventListener("dblclick", () => { stkSetRange($("#stkRange button[aria-pressed='true']")?.dataset.v || "126"); renderStkKline(); });
+}
+// 拖曳平移：在 window 上監聽，K 線重畫時不會中斷
+addEventListener("pointermove", (e) => {
+  if (!STK.drag) return;
+  const n = STK.data.t.length, span = STK.drag.win[1] - STK.drag.win[0];
+  const shift = Math.round((STK.drag.x - e.clientX) / STK.drag.per);
+  const na = Math.max(0, Math.min(n - span, STK.drag.win[0] + shift));
+  if (na !== STK.win[0]) { STK.win = [na, na + span]; renderStkKline(); }
+});
+addEventListener("pointerup", () => { STK.drag = null; });
+$("#stkRange").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-v]");
+  if (!btn) return;
+  $$("#stkRange button").forEach((x) => x.setAttribute("aria-pressed", x === btn));
+  stkSetRange(btn.dataset.v); renderStkKline();
+});
+new ResizeObserver(() => { if (STK.data && currentPage() === "stock") renderStkKline(); }).observe($("#stkKlineBody"));
+
+// ---------- 行情重點 ----------
+function renderStkInfo(m) {
+  const d = STK.data, n = d ? d.t.length : 0;
+  const ret = (k) => (n > k ? ((d.c[n - 1] - d.c[n - 1 - k]) / d.c[n - 1 - k]) * 100 : null);
+  const rank = state.market.stocks.indexOf(m) + 1;
+  const ind = state.market.industries.find((x) => x.name === m.ind);
+  let hiI = 0, loI = 0;
+  if (n) d.h.forEach((v, i) => { if (v >= d.h[hiI]) hiI = i; if (d.l[i] <= d.l[loI]) loI = i; });
+  const v20 = n >= 21 ? d.v.slice(n - 21, n - 1).reduce((x, y) => x + y, 0) / 20 : null;
+  const cell = (label, val, sub = "") => `<div><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  const rv = (k) => { const r = ret(k); return r == null ? "—" : `<span class="${dirOf(r)}">${signed(r)}%</span>`; };
+  $("#stkInfoBody").innerHTML = `<div class="stk-info">
+    ${n ? cell("今日開／高／低", `${fmt(d.o[n - 1])} / ${fmt(d.h[n - 1])} / ${fmt(d.l[n - 1])}`) : ""}
+    ${cell("成交量", n ? `${fmt(d.v[n - 1], 0)} 張` : "—", v20 ? `20 日均量的 ${fmt(d.v[n - 1] / v20, 1)} 倍` : "")}
+    ${cell("成交值排名", `第 ${fmt(rank, 0)} 名`, `共 ${fmt(state.market.stocks.length, 0)} 檔`)}
+    ${ind ? cell(`所屬產業 · ${esc(ind.name)}`, `<span class="${dirOf(ind.pct)}">${pctTxt(ind.pct)}</span>`, `個股${m.pct > ind.pct ? "強於" : m.pct < ind.pct ? "弱於" : "持平於"}產業`) : ""}
+    <div class="stk-ret"><span>區間漲跌</span><div>
+      <i>5 日 <b>${rv(5)}</b></i><i>20 日 <b>${rv(20)}</b></i><i>60 日 <b>${rv(60)}</b></i><i>${n > 1 ? `${n} 日` : "全部"} <b>${n > 1 ? rv(n - 1) : "—"}</b></i>
+    </div></div>
+    ${n ? cell(`近 ${n} 日最高`, fmt(d.h[hiI]), d.t[hiI]) + cell(`近 ${n} 日最低`, fmt(d.l[loI]), d.t[loI]) : ""}
+  </div>`;
+}
+
+// ---------- 法人籌碼 ----------
+function renderStkChips(m) {
+  const c = state.chips, s = c.byCode.get(m.code);
+  if (!s) { $("#stkChipsBody").innerHTML = `<div class="faint">沒有這檔股票的法人資料</div>`; return; }
+  const days = c.days, last = days.length - 1;
+  const rows = [...Array(Math.min(10, days.length)).keys()].map((k) => last - k);
+  $("#stkChipsBody").innerHTML = `
+    ${[["外資", "fs", "fbar", "fa5", "fa20"], ["投信", "ts", "tbar", "ta5", "ta20"]].map(([name, sk, bar, a5, a20]) => `<div class="dc-row stk-chip-row">
+      <span class="dc-who">${name}</span>${streakBadge(s[sk])}${barcode(s[bar], name)}
+      <span class="dc-sum"><small>5 日</small><b class="${dirOf(s[a5])}">${signed(s[a5], 2)}</b></span>
+      <span class="dc-sum"><small>20 日</small><b class="${dirOf(s[a20])}">${signed(s[a20], 2)}</b></span></div>`).join("")}
+    <div class="faint" style="font-size:12.5px; margin:4px 0 8px">自營商：今日 <b class="${dirOf(s.d1)}">${signedLots(s.d1)}</b> 張，${streakText(s.ds)} · 金額單位：億元（估算）</div>
+    <div class="table-wrap"><table class="data chips-table compact">
+      <thead><tr><th class="left">日期</th><th>外資（張）</th><th>投信（張）</th></tr></thead>
+      <tbody>${rows.map((i) => `<tr><td class="left mono">${days[i]}</td><td class="${dirOf(s.fbar[i])}">${signedLots(s.fbar[i])}</td><td class="${dirOf(s.tbar[i])}">${signedLots(s.tbar[i])}</td></tr>`).join("")}</tbody>
+    </table></div>`;
+}
+
+// ---------- 融資融券 ----------
+function renderStkMargin(m) {
+  const c = state.chips, s = c.byCode.get(m.code);
+  $("#stkMarginBodySub").textContent = `資料日 ${md(c.margin_date || c.date)} · 單位：張`;
+  if (!s || s.mb == null) { $("#stkMarginBody").innerHTML = `<div class="faint">這檔股票不能信用交易，沒有融資融券資料</div>`; return; }
+  const u = s.mu ?? 0, hue = heatHue(u);
+  $("#stkMarginBody").innerHTML = `<div class="stk-margin">
+    <div class="dc-margin">
+      <div><span>融資餘額</span><b>${lots(s.mb)} 張</b><small class="${dirOf(s.mc)}">${signedLots(s.mc)}</small></div>
+      <div><span>融券餘額</span><b>${lots(s.sb)} 張</b><small class="${dirOf(s.sc)}">${signedLots(s.sc)}</small></div>
+      <div><span>券資比</span><b>${s.ssr != null ? `${fmt(s.ssr, 1)}%` : "—"}</b><small class="faint">融券 ÷ 融資</small></div>
+      <div><span>融資使用率</span><b>${fmt(u, 1)}%</b><small class="faint">融資 ÷ 限額</small></div>
+    </div>
+    <div class="thermo on stk-thermo" style="--h:${Math.min(u, 100).toFixed(1)}%; --hp:${Math.min(u, 100).toFixed(1)}; --hue:${hue.toFixed(0)}; --i:0">
+      <span class="th-tube"><span class="th-fill"><i></i><i></i><i></i></span><span class="th-ticks"></span></span>
+      <span class="th-bulb">${fmt(u, u >= 10 ? 0 : 1)}%</span>
+      <span class="th-sub faint">散戶溫度</span>
+    </div>
+  </div>`;
+}
+
+// ---------- 符合的選股條件 ----------
+function renderStkScreens(row) {
+  const list = [...SCR_PRESETS.map((p) => ({ ...p, kind: "範本" })), ...loadSaved().map((x) => ({ name: x.name, conds: x.conds, kind: "我的策略" }))];
+  const res = list.map((p) => ({ p, checks: p.conds.map((c) => ({ c, ok: scrTest(row, c), v: SCR_F[c.k].get(row) })) }))
+    .map((x) => ({ ...x, pass: x.checks.every((k) => k.ok) }))
+    .sort((a, b) => b.pass - a.pass || b.checks.filter((k) => k.ok).length / b.checks.length - a.checks.filter((k) => k.ok).length / a.checks.length);
+  const hits = res.filter((x) => x.pass).length;
+  $("#stkScreensBodySub").textContent = `今天符合 ${hits} 組 · 共檢查 ${res.length} 組（範本＋你存的策略）`;
+  $("#stkScreensBody").innerHTML = `<div class="stk-screens">${res.map(({ p, checks, pass }) => `<div class="ss-item ${pass ? "pass" : ""}">
+    <div class="ss-head"><b>${esc(p.name)}</b><span class="ss-kind">${p.kind}</span><span class="ss-badge">${pass ? "✓ 符合" : `${checks.filter((k) => k.ok).length} / ${checks.length}`}</span></div>
+    <div class="ss-conds">${checks.map(({ c, ok, v }) => `<span class="${ok ? "ok" : "no"}">${ok ? "✓" : "✗"} ${esc(condText(c))}<small>${v == null ? "無資料" : `目前 ${fmt(v, SCR_F[c.k].d ?? 2)}`}</small></span>`).join("")}</div>
+  </div>`).join("")}</div>
+  <a class="linkish dc-more" href="#/screener">到規則選股調整條件 →</a>`;
+}
+
+// ==========================================================================
+// 個股追蹤卡（我的空間專用）：自選幾檔股票，每檔一張小卡：近 60 日走勢、法人籌碼條碼、大戶與資券
+// 清單存在 localStorage（ts-track）；之後有會員帳號時會改成跟著帳號走
+// ==========================================================================
+const TRACK_KEY = "ts-track", TRACK_MAX = 12;
+let track = (() => { try { const x = JSON.parse(localStorage.getItem(TRACK_KEY)); return Array.isArray(x) ? x : []; } catch { return []; } })();
+const saveTrack = () => localStorage.setItem(TRACK_KEY, JSON.stringify(track));
+const isTracked = (code) => track.includes(code);
+const histCache = new Map(); // 代號 → Promise<歷史資料 | null>
+const loadHist = (code) => {
+  if (!histCache.has(code)) histCache.set(code, fetch(`data/stocks/${code}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  return histCache.get(code);
+};
+let trackWaiting = false;
+
+function toggleTrack(code, { silent = false } = {}) {
+  const s = state.market?.stocks.find((x) => x.code === code);
+  if (!s) return;
+  if (isTracked(code)) track = track.filter((c) => c !== code);
+  else {
+    if (track.length >= TRACK_MAX) { toast(`追蹤卡最多 ${TRACK_MAX} 檔，請先移除幾檔`); return; }
+    track.push(code);
+    if (!inSpace("track")) toggleSpace("track", { silent: true }); // 第一次追蹤時，自動把追蹤卡放進我的空間
+  }
+  saveTrack();
+  renderTrack();
+  if (currentPage() === "stock" && STK.code === code) renderStkHead(s);
+  if (!silent) {
+    const on = isTracked(code);
+    toast(on ? `已加入追蹤卡：<b>${esc(s.name)}</b>` : `已移出追蹤卡：<b>${esc(s.name)}</b>`,
+      on ? (curBoard === "space" ? undefined : { label: "前往我的空間", run: () => { location.hash = "#/space"; } })
+        : { label: "復原", run: () => toggleTrack(code, { silent: true }) });
+  }
+}
+
+function ensureTrack(force = false) {
+  if (!force && !layout.order.includes("track")) return;
+  if (!state.market) { trackWaiting = true; return; }
+  renderTrack();
+  Promise.all([loadChips(), loadHolders()]).then(() => renderTrack()).catch(() => {});
+}
+
+// 近 60 日收盤的迷你走勢
+function sparkSvg(d) {
+  const c = d.c.slice(-61); // 61 個收盤＝60 日漲跌，跟個股頁「區間漲跌」算法一致
+  if (c.length < 2) return "";
+  const W = 220, H = 52, lo = Math.min(...c), hi = Math.max(...c), r = hi - lo || 1;
+  const pts = c.map((v, i) => [(i / (c.length - 1)) * W, 4 + (H - 8) * (1 - (v - lo) / r)]);
+  const line = pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+  const chg = (c[c.length - 1] - c[0]) / c[0] * 100, cls = dirOf(chg);
+  return `<svg class="tc-spark ${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="近 ${c.length - 1} 日走勢 ${signed(chg)}%">
+    <path class="tc-area" d="${line}L${W},${H}L0,${H}Z"/><path class="tc-line" d="${line}"/>
+    <circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="3"/></svg>
+    <span class="tc-spark-chg ${cls}">${c.length - 1} 日 ${signed(chg)}%</span>`;
+}
+
+function trackCard(s) {
+  const c = state.chips?.byCode.get(s.code), h = state.holders?.byCode.get(s.code);
+  return `<div class="tcard" data-track-card="${esc(s.code)}" role="link" tabindex="0" aria-label="${esc(s.name)}，打開完整頁">
+    <div class="tc-top">
+      <div class="tc-name"><b>${esc(s.name)}</b><span>${esc(s.code)} · ${esc(s.ind)}</span></div>
+      <button class="tc-del" data-untrack="${esc(s.code)}" title="移出追蹤卡" aria-label="把${esc(s.name)}移出追蹤卡">✕</button>
+    </div>
+    <div class="tc-price"><b class="${dirOf(s.pct)}">${fmt(s.close)}</b><span class="chg-pill ${dirOf(s.pct)}">${arrow(s.pct)} ${signed(s.pct)}%</span></div>
+    <div class="tc-chart" data-spark="${esc(s.code)}"><div class="skeleton" style="height:52px"></div></div>
+    ${c ? `<div class="tc-row"><span>外資</span>${streakBadge(c.fs)}${barcode(c.fbar, "外資", true)}</div>
+      <div class="tc-row"><span>投信</span>${streakBadge(c.ts)}${barcode(c.tbar, "投信", true)}</div>` : `<div class="tc-row faint">籌碼資料讀取中…</div>`}
+    <div class="tc-foot">
+      ${h ? `<span>千張大戶 <b>${fmt(h.big, 1)}%</b>${h.dbig != null ? ` <small class="${dirOf(h.dbig)}">${pp(h.dbig)}</small>` : ""}</span>` : "<span></span>"}
+      ${c && c.mc != null ? `<span>融資 <b class="${dirOf(c.mc)}">${signedLots(c.mc)}</b> 張</span>` : ""}
+    </div>
+  </div>`;
+}
+
+function renderTrack() {
+  const body = $("#trackBody");
+  if (!body || !state.market) return;
+  const list = track.map((code) => state.market.stocks.find((s) => s.code === code)).filter(Boolean);
+  $("#trackSub").textContent = list.length ? `${list.length} / ${TRACK_MAX} 檔 · 點卡片看完整頁 · 清單存在這台裝置` : "挑幾檔想盯的股票，每檔一張小卡 · 點卡片看完整頁";
+  if (!list.length) {
+    const picks = state.market.stocks.slice(0, 4);
+    const fromWatch = watchlist.filter((c) => state.market.stocks.some((s) => s.code === c));
+    body.innerHTML = `<div class="watch-empty">
+      <div class="watch-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg></div>
+      <b>還沒有追蹤的股票</b>
+      <p class="faint">在右上角輸入代號或名稱，或在個股完整頁按「追蹤」。</p>
+      <div class="watch-quick">${picks.map((s) => `<button class="chip-btn" data-track-add="${esc(s.code)}">＋ ${esc(s.name)}</button>`).join("")}
+        ${fromWatch.length ? `<button class="chip-btn" data-track-watch>從自選股匯入（${fromWatch.length} 檔）</button>` : ""}</div>
+    </div>`;
+    return;
+  }
+  body.innerHTML = `<div class="track-grid">${list.map(trackCard).join("")}</div>`;
+  list.forEach((s) => loadHist(s.code).then((d) => {
+    const el = $(`[data-spark="${s.code}"]`);
+    if (el) el.innerHTML = d ? sparkSvg(d) : `<span class="faint" style="font-size:12px">走勢資料累積中</span>`;
+  }));
+}
+
+// 點擊：卡片→完整頁、✕→移除、空白狀態的快速加入
+$("#trackBody").addEventListener("click", (e) => {
+  if (isEditing()) return;
+  const del = e.target.closest("[data-untrack]");
+  if (del) { e.stopPropagation(); toggleTrack(del.dataset.untrack); return; }
+  const add = e.target.closest("[data-track-add]");
+  if (add) { toggleTrack(add.dataset.trackAdd); return; }
+  if (e.target.closest("[data-track-watch]")) {
+    const codes = watchlist.filter((c) => state.market.stocks.some((s) => s.code === c) && !isTracked(c)).slice(0, TRACK_MAX - track.length);
+    track.push(...codes); saveTrack(); renderTrack(); toast(`已從自選股匯入 ${codes.length} 檔`); return;
+  }
+  if (e.target.closest("[data-star]")) return;
+  const card = e.target.closest("[data-track-card]");
+  if (card) location.hash = `#/stock/${card.dataset.trackCard}`;
+});
+$("#trackBody").addEventListener("keydown", (e) => {
+  const card = e.target.closest("[data-track-card]");
+  if (card && e.key === "Enter") location.hash = `#/stock/${card.dataset.trackCard}`;
+});
+
+// 加入個股：輸入代號或名稱，從清單挑
+{
+  const input = $("#trackInput"), sug = $("#trackSuggest");
+  let hits = [], sel = 0;
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    hits = q && state.market ? state.market.stocks.filter((s) => s.code.startsWith(q) || s.name.toLowerCase().includes(q)).slice(0, 6) : [];
+    sel = 0;
+    sug.innerHTML = hits.length ? hits.map((s, i) => `<div class="sr-row ${i ? "" : "sel"}" role="option" data-code="${esc(s.code)}"><span class="code">${esc(s.code)}</span><span class="stock-name">${esc(s.name)}</span><span class="num">${fmt(s.close)}</span><span class="num">${isTracked(s.code) ? "已追蹤" : "＋"}</span></div>`).join("")
+      : q ? `<div class="sr-empty">找不到符合的股票</div>` : "";
+    sug.classList.toggle("open", !!q);
+  };
+  const pick = (code) => { input.value = ""; draw(); if (!isTracked(code)) toggleTrack(code); else toast("這檔已經在追蹤卡裡了"); };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && hits[sel]) { e.preventDefault(); pick(hits[sel].code); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!hits.length) return; e.preventDefault();
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length;
+      $$(".sr-row", sug).forEach((r, i) => r.classList.toggle("sel", i === sel));
+    }
+    if (e.key === "Escape") { input.value = ""; draw(); input.blur(); }
+  });
+  input.addEventListener("blur", () => setTimeout(() => sug.classList.remove("open"), 150));
+  sug.addEventListener("mousedown", (e) => { const r = e.target.closest(".sr-row"); if (r) { e.preventDefault(); pick(r.dataset.code); } });
+}
 
 route();
 // 進場動畫只播一次，之後移動模組不再重播

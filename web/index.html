@@ -65,17 +65,17 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
           融資融券
         </a>
-        <div class="nav-item disabled" aria-disabled="true">
+        <a class="nav-item" href="#/holders" data-nav="holders">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-          大戶持股<span class="badge-soon">即將推出</span>
-        </div>
+          大戶持股
+        </a>
       </div>
       <div class="nav-group">
         <div class="nav-label">選股</div>
-        <div class="nav-item disabled" aria-disabled="true">
+        <a class="nav-item" href="#/screener" data-nav="screener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
-          規則選股<span class="badge-soon">即將推出</span>
-        </div>
+          規則選股
+        </a>
         <div class="nav-item disabled" aria-disabled="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 4 5-6"/></svg>
           策略回測<span class="badge-soon">即將推出</span>
@@ -308,7 +308,7 @@
             <nav class="seg page-tabs" aria-label="籌碼頁面">
               <a href="#/inst" aria-current="page">法人動向</a>
               <a href="#/margin" >融資融券</a>
-              <span class="disabled" title="即將推出">大戶持股</span>
+              <a href="#/holders">大戶持股</a>
             </nav>
           </div>
         </div>
@@ -384,7 +384,7 @@
             <nav class="seg page-tabs" aria-label="籌碼頁面">
               <a href="#/inst" >法人動向</a>
               <a href="#/margin" aria-current="page">融資融券</a>
-              <span class="disabled" title="即將推出">大戶持股</span>
+              <a href="#/holders">大戶持股</a>
             </nav>
           </div>
         </div>
@@ -455,6 +455,204 @@
         </div>
       </section>
 
+      <!-- ========== 頁面：大戶持股（籌碼） ========== -->
+      <section class="page" data-page="holders" id="pageHolders" aria-labelledby="holdersTitle" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">CHIPS · 籌碼</div>
+            <h1 class="page-h1" id="holdersTitle">大戶持股</h1>
+            <div class="card-sub" id="holdersSub">集保戶股權分散表 · 每週更新</div>
+          </div>
+          <div class="page-actions">
+            <nav class="seg page-tabs" aria-label="籌碼頁面">
+              <a href="#/inst">法人動向</a>
+              <a href="#/margin">融資融券</a>
+              <a href="#/holders" aria-current="page">大戶持股</a>
+            </nav>
+          </div>
+        </div>
+        <div class="board" id="holdersBoard">
+          <section class="module" data-id="hdPulse" aria-label="本週大戶動態">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>本週大戶動態</div>
+                  <div class="card-sub">千張大戶＝持股 1,000 張以上 · 散戶＝50 張以下</div>
+                </div>
+              </div>
+              <div class="card-body" id="hdPulseBody"><div class="skeleton" style="height:110px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="tide" aria-label="大戶潮位">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>大戶潮位</div>
+                  <div class="card-sub">水位＝千張大戶持股比例 · 虛線＝上週水位</div>
+                </div>
+                <div class="seg" role="group" aria-label="排序" id="tideMode"><button data-v="rise" aria-pressed="true">漲潮</button><button data-v="ebb" aria-pressed="false">退潮</button><button data-v="top" aria-pressed="false">最集中</button></div>
+              </div>
+              <div class="card-body" id="tideBody"><div class="skeleton" style="height:320px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="concRank" aria-label="籌碼集中排行">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>籌碼集中排行</div>
+                  <div class="card-sub">千張大戶比例上升，同時股東人數減少</div>
+                </div>
+              </div>
+              <div class="card-body" id="concRankBody"><div class="skeleton" style="height:320px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="holdersRank" aria-label="股東人數變化">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>股東人數變化</div>
+                  <div class="card-sub">股東人數減少＝籌碼往少數人集中</div>
+                </div>
+                <div class="seg" role="group" aria-label="方向" id="hrDir"><button data-v="down" aria-pressed="true">減少最多</button><button data-v="up" aria-pressed="false">增加最多</button></div>
+              </div>
+              <div class="card-body" id="holdersRankBody"><div class="skeleton" style="height:320px"></div></div>
+            </div>
+          </section>
+
+        </div>
+      </section>
+
+      <!-- ========== 頁面：規則選股 ========== -->
+      <section class="page" data-page="screener" id="pageScreener" aria-labelledby="scrTitle" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">SCREENER · 選股</div>
+            <h1 class="page-h1" id="scrTitle">規則選股</h1>
+            <div class="card-sub" id="scrSub">組合行情、法人、資券、大戶條件，找出符合的股票</div>
+          </div>
+        </div>
+        <div class="board" id="screenerBoard">
+          <section class="module" data-id="scrBuilder" aria-label="選股條件">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>選股條件</div>
+                  <div class="card-sub">所有條件都要符合 · 條件會自動記在這台裝置</div>
+                </div>
+              </div>
+              <div class="card-body" id="scrBuilderBody"><div class="skeleton" style="height:260px"></div></div>
+            </div>
+          </section>
+          <section class="module" data-id="scrFunnel" aria-label="潮汐篩網">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>潮汐篩網</div>
+                  <div class="card-sub">每加一道條件，還剩幾檔</div>
+                </div>
+              </div>
+              <div class="card-body" id="scrFunnelBody"><div class="skeleton" style="height:260px"></div></div>
+            </div>
+          </section>
+          <section class="module" data-id="scrResults" aria-label="選股結果">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title" id="scrResTitle"><span class="dot" aria-hidden="true"></span>選股結果</div>
+                  <div class="card-sub">點欄位標題排序、點列開啟個股 · 法人金額為估算</div>
+                </div>
+              </div>
+              <div class="card-body" id="scrResultsBody" style="padding-top:8px"><div class="skeleton" style="height:320px"></div></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ========== 頁面：個股完整頁（#/stock/代號） ========== -->
+      <section class="page" data-page="stock" id="pageStock" aria-labelledby="stkTitle" hidden>
+        <div class="stk-head" id="stkHead">
+          <div class="skeleton" style="height:84px"></div>
+        </div>
+        <div class="board" id="stockBoard">
+          <section class="module" data-id="stkKline" aria-label="個股 K 線">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>個股 K 線</div>
+                  <div class="card-sub" id="stkKlineBodySub">日 K · 均線 5／20／60 · 滾輪縮放、拖曳平移</div>
+                </div>
+                <div class="seg" role="group" aria-label="期間" id="stkRange"><button data-v="63" aria-pressed="true">3 個月</button><button data-v="126" aria-pressed="false">6 個月</button><button data-v="all" aria-pressed="false">全部</button></div>
+              </div>
+              <div class="card-body" id="stkKlineBody"><div class="skeleton" style="height:380px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="stkInfo" aria-label="行情重點">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>行情重點</div>
+                  <div class="card-sub" id="stkInfoBodySub"></div>
+                </div>
+              </div>
+              <div class="card-body" id="stkInfoBody"><div class="skeleton" style="height:380px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="stkChips" aria-label="法人籌碼">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>法人籌碼</div>
+                  <div class="card-sub" id="stkChipsBodySub">近 20 個交易日 · 金額為估算</div>
+                </div>
+              </div>
+              <div class="card-body" id="stkChipsBody"><div class="skeleton" style="height:260px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="stkMargin" aria-label="融資融券">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>融資融券</div>
+                  <div class="card-sub" id="stkMarginBodySub"></div>
+                </div>
+              </div>
+              <div class="card-body" id="stkMarginBody"><div class="skeleton" style="height:260px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="stkHolders" aria-label="大戶持股">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>大戶持股</div>
+                  <div class="card-sub" id="stkHoldersBodySub">集保戶股權分散表 · 每週更新</div>
+                </div>
+              </div>
+              <div class="card-body" id="stkHoldersBody"><div class="skeleton" style="height:300px"></div></div>
+            </div>
+          </section>
+
+          <section class="module" data-id="stkScreens" aria-label="符合的選股條件">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>符合的選股條件</div>
+                  <div class="card-sub" id="stkScreensBodySub">用今天的資料檢查每個選股範本與你存的策略</div>
+                </div>
+              </div>
+              <div class="card-body" id="stkScreensBody"><div class="skeleton" style="height:300px"></div></div>
+            </div>
+          </section>
+
+        </div>
+      </section>
+
       <!-- ========== 頁面：我的持股 ========== -->
       <section class="page" data-page="portfolio" id="pagePortfolio" aria-labelledby="pfTitle" hidden>
         <div class="page-head">
@@ -517,6 +715,25 @@
         <div class="board" id="spaceBoard"></div>
       </section>
 
+      <!-- 我的空間專用模組平常停在這裡（不顯示），加入我的空間後才會移過去 -->
+      <div id="modulePark" hidden>
+        <section class="module" data-id="track" aria-label="個股追蹤卡">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title"><span class="dot" aria-hidden="true"></span>個股追蹤卡</div>
+                <div class="card-sub" id="trackSub">挑幾檔想盯的股票，每檔一張小卡 · 點卡片看完整頁</div>
+              </div>
+              <div class="track-add">
+                <input id="trackInput" type="search" placeholder="加入個股：代號或名稱" autocomplete="off" aria-label="加入個股到追蹤卡" aria-controls="trackSuggest">
+                <div class="search-results" id="trackSuggest" role="listbox"></div>
+              </div>
+            </div>
+            <div class="card-body" id="trackBody"><div class="skeleton" style="height:200px"></div></div>
+          </div>
+        </section>
+      </div>
+
       <footer class="foot">
         資料來源：臺灣證券交易所、證券櫃檯買賣中心公開資料，每個交易日盤後自動更新，數值以交易所公告為準。
         漲跌分布、產業彙總、漲跌停判定為本站依公開資料計算。顏色依台股慣例「紅漲綠跌」，並以 ▲▼ 與正負號標示，不單靠顏色辨識。<br>
@@ -555,7 +772,8 @@
 
 <nav class="mobile-nav" aria-label="頁面">
   <a href="#/" data-nav="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>市場總覽</span></a>
-  <a href="#/inst" data-nav="inst" data-nav-also="margin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>籌碼</span></a>
+  <a href="#/inst" data-nav="inst" data-nav-also="margin holders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>籌碼</span></a>
+  <a href="#/screener" data-nav="screener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg><span>選股</span></a>
   <a href="#/portfolio" data-nav="portfolio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg><span>我的持股</span><i class="mn-badge" id="mnPfCount"></i></a>
   <a href="#/space" data-nav="space"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg><span>我的空間</span><i class="mn-badge" id="mnSpaceCount"></i></a>
 </nav>
