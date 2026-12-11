@@ -2440,13 +2440,13 @@ const pctCell = (s) => `<td><span class="chg-pill ${dirOf(s.pct)}">${arrow(s.pct
 const lotAmt = (lotsN, close) => (lotsN * close * 1000) / 1e8; // 張 → 億元（估算）
 
 // 籌碼條碼：一格一天，紅＝買超、綠＝賣超，深淺依這檔股票自己 20 天內的最大張數
-function barcode(vals, who, small = false) {
+function barcode(vals, who, small = false, row = 0) {
   const max = Math.max(...vals.map(Math.abs), 1);
   const days = state.chips.days;
   const buys = vals.filter((v) => v > 0).length, sells = vals.filter((v) => v < 0).length;
-  return `<div class="barcode${small ? " sm" : ""}" role="img" aria-label="${who}近 ${vals.length} 日：買超 ${buys} 天、賣超 ${sells} 天" data-who="${who}">${vals.map((v, i) => {
+  return `<div class="barcode${small ? " sm" : ""}" style="--row:${Math.min(row, 14)}" role="img" aria-label="${who}近 ${vals.length} 日：買超 ${buys} 天、賣超 ${sells} 天" data-who="${who}">${vals.map((v, i) => {
     const a = v ? 0.25 + 0.75 * Math.sqrt(Math.abs(v) / max) : 0;
-    return `<i class="${v > 0 ? "b" : v < 0 ? "s" : "z"}" style="--a:${a.toFixed(2)}" data-t="${days[i] || ""}" data-v="${v}"></i>`;
+    return `<i class="${v > 0 ? "b" : v < 0 ? "s" : "z"}" style="--a:${a.toFixed(2)}; --k:${i}" data-t="${days[i] || ""}" data-v="${v}"></i>`;
   }).join("")}</div>`;
 }
 document.addEventListener("mouseover", (e) => {
@@ -2502,10 +2502,10 @@ function renderStreak() {
       <thead><tr><th class="left" style="width:34px"></th><th class="left">股票</th><th class="left">連續</th>
         <th class="left bc-head"><span>${md(c.days[0])}</span><span>籌碼條碼</span><span>${md(c.date)}</span></th>
         <th class="sc-amt">20 日累計（億）</th><th>漲跌幅</th></tr></thead>
-      <tbody>${list.length ? list.map((s) => `<tr data-code="${esc(s.code)}">
+      <tbody>${list.length ? list.map((s, i) => `<tr data-code="${esc(s.code)}">
         <td class="left">${starBtn(s.code, s.name)}</td>${stockCell(s)}
         <td class="left">${streakBadge(s[sk])}</td>
-        <td class="left bc-cell">${barcode(s[bar], name)}</td>
+        <td class="left bc-cell">${barcode(s[bar], name, false, i)}</td>
         <td class="sc-amt ${dirOf(s[amt])}">${signed(s[amt], 2)}</td>${pctCell(s)}</tr>`).join("")
         : `<tr><td colspan="6" class="left faint">目前沒有符合的股票</td></tr>`}</tbody>
     </table></div>`;
@@ -2542,7 +2542,7 @@ function renderInstTrend() {
   const xl = rows.map((r, i) => (i % 5 === 0 || i === rows.length - 1) ? `<text x="${(L + step * i + step / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${md(r.t)}</text>` : "").join("");
   const sums = ["f", "it", "d"].map((k) => [k, rows.reduce((a, r) => a + r[k], 0)]);
   $("#instTrendBody").innerHTML = `
-    <svg class="chips-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="上市三大法人近 ${rows.length} 日買賣超">${grid}${bars}${xl}</svg>
+    <svg class="chips-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="上市三大法人近 ${rows.length} 日買賣超">${grid}<g class="reveal-x">${bars}</g>${xl}</svg>
     <div class="inst-legend">${sums.map(([k, v]) => `<div><i style="background:${INST_COLORS[k]}"></i>${INST_NAMES[k]}<b class="${dirOf(v)}">${signed(v, 1)} 億</b></div>`).join("")}
       <div><i class="dot-i"></i>合計<b class="${dirOf(sums.reduce((a, x) => a + x[1], 0))}">${signed(sums.reduce((a, x) => a + x[1], 0), 1)} 億</b></div></div>
     <div class="faint chips-foot">長條為各法人當日買賣超，圓點為三大法人合計；下方數字為 ${rows.length} 日累計</div>`;
@@ -2563,6 +2563,7 @@ function flowValues(s, p) {
 function renderFlow() {
   const c = state.chips, p = chipsUI.flowPeriod;
   const val = new Map(state.market.stocks.map((s) => [s.code, s.value]));
+  const prev = new Map($$("#instFlowBody circle.fp").map((el) => [el.dataset.code, [el.dataset.x, el.dataset.y]]));
   const pts = c.stocks.map((s) => { const [f, t] = flowValues(s, p); return { s, f, t }; }).filter((d) => d.f || d.t);
   const quad = { both: 0, out: 0, fOnly: 0, tOnly: 0 };
   pts.forEach((d) => { if (d.f > 0 && d.t > 0) quad.both++; else if (d.f < 0 && d.t < 0) quad.out++; else if (d.f > 0 && d.t < 0) quad.fOnly++; else if (d.f < 0 && d.t > 0) quad.tOnly++; });
@@ -2577,26 +2578,31 @@ function renderFlow() {
   const grid = ticks.flatMap((t) => [t, -t]).map((t) => `<line x1="${X(t)}" x2="${X(t)}" y1="${P / 2}" y2="${H - P / 2}" class="gl"/><line x1="${P / 2}" x2="${W - P / 2}" y1="${Y(t)}" y2="${Y(t)}" class="gl"/>
       <text x="${X(t)}" y="${H - 4}" text-anchor="middle" class="ax">${t > 0 ? "+" : "−"}${fmt(Math.abs(t), 0)}</text><text x="${4}" y="${Y(t) + 4}" class="ax">${t > 0 ? "+" : "−"}${fmt(Math.abs(t), 0)}</text>`).join("");
   const qOf = (d) => (d.f > 0 && d.t > 0 ? "both" : d.f < 0 && d.t < 0 ? "out" : "mix");
-  const dots = shown.slice().reverse().map((d) => {
-    const r = 2.4 + 7 * Math.sqrt((val.get(d.s.code) || 0) / maxVal);
-    return `<circle class="fp ${qOf(d)}" cx="${X(d.f).toFixed(1)}" cy="${Y(d.t).toFixed(1)}" r="${r.toFixed(1)}" data-code="${esc(d.s.code)}"/>`;
+  // 點先畫在舊位置（新出現的從自己的位置以半徑 0 長出來），下一幀再移到新位置，由 CSS 過渡產生動畫
+  const dots = shown.slice().reverse().map((d, k) => {
+    const r = 2.4 + 7 * Math.sqrt((val.get(d.s.code) || 0) / maxVal), x = X(d.f).toFixed(1), y = Y(d.t).toFixed(1);
+    const old = prev.get(d.s.code), sx = old ? old[0] : x, sy = old ? old[1] : y;
+    return `<circle class="fp ${qOf(d)}" cx="${x}" cy="${y}" r="${r.toFixed(1)}" data-x="${x}" data-y="${y}" data-r="${r.toFixed(1)}"
+      style="cx:${sx}px; cy:${sy}px; r:${old ? r.toFixed(1) : 0}px; transition-delay:${old ? 0 : Math.min(k * 4, 900)}ms" data-code="${esc(d.s.code)}"/>`;
   }).join("");
   const confl = pts.filter((d) => d.f > 0 && d.t > 0).sort((a, b) => (b.f + b.t) - (a.f + a.t));
   const labels = confl.slice(0, 6).map((d) => `<text class="fp-label" x="${(X(d.f) + 7).toFixed(1)}" y="${(Y(d.t) - 6).toFixed(1)}">${esc(d.s.name)}</text>`).join("");
+  // 前 6 名匯流點：一圈一圈往外擴散的漣漪
+  const rings = confl.slice(0, 6).map((d, k) => `<circle class="fp-ring" cx="${X(d.f).toFixed(1)}" cy="${Y(d.t).toFixed(1)}" r="9" style="animation-delay:${(1.1 + k * 0.35).toFixed(2)}s"/>`).join("");
   const pname = p === "1" ? "今日" : `近 ${p} 日`;
   $("#instFlowBody").innerHTML = `
     <div class="flow-wrap">
       <div class="flow-chart">
         <svg class="chips-svg flow-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="外資與投信${pname}買賣超散佈圖">
           <defs><radialGradient id="flowGlow" cx="100%" cy="0%" r="75%"><stop offset="0" stop-color="var(--c-trust)" stop-opacity=".22"/><stop offset="1" stop-color="var(--c-trust)" stop-opacity="0"/></radialGradient></defs>
-          <rect x="${cx}" y="${P / 2}" width="${W / 2 - P / 2}" height="${cy - P / 2}" fill="url(#flowGlow)"/>
+          <rect class="flow-glow" x="${cx}" y="${P / 2}" width="${W / 2 - P / 2}" height="${cy - P / 2}" fill="url(#flowGlow)"/>
           ${grid}
           <line x1="${P / 2}" x2="${W - P / 2}" y1="${cy}" y2="${cy}" class="zero"/><line x1="${cx}" x2="${cx}" y1="${P / 2}" y2="${H - P / 2}" class="zero"/>
           <text x="${W - P / 2 - 4}" y="${P / 2 + 14}" text-anchor="end" class="q-label both">雙潮匯流 ${fmt(quad.both, 0)} 檔</text>
           <text x="${P / 2 + 44}" y="${H - P / 2 - 26}" class="q-label">雙潮退潮 ${fmt(quad.out, 0)} 檔</text>
           <text x="${W - P / 2 - 4}" y="${H - P / 2 - 26}" text-anchor="end" class="q-label">外資買、投信賣 ${fmt(quad.fOnly, 0)}</text>
           <text x="${P / 2 + 44}" y="${P / 2 + 30}" class="q-label">投信買、外資賣 ${fmt(quad.tOnly, 0)}</text>
-          ${dots}${labels}
+          <g class="fp-rings">${rings}</g>${dots}<g class="fp-labels">${labels}</g>
           <text x="${W - P / 2}" y="${cy - 6}" text-anchor="end" class="ax-title">外資 →</text>
           <text x="${cx + 6}" y="${P / 2 + 2}" class="ax-title">↑ 投信</text>
         </svg>
@@ -2614,6 +2620,9 @@ function renderFlow() {
     </div>`;
   const svg = $("#instFlowBody svg");
   const byCode = new Map(pts.map((d) => [d.s.code, d]));
+  requestAnimationFrame(() => requestAnimationFrame(() => $$("circle.fp", svg).forEach((el) => {
+    el.style.cx = `${el.dataset.x}px`; el.style.cy = `${el.dataset.y}px`; el.style.r = `${el.dataset.r}px`;
+  })));
   svg.addEventListener("mousemove", (e) => {
     const dot = e.target.closest?.("circle.fp");
     if (!dot) { hideTip(); return; }
@@ -2635,7 +2644,7 @@ function renderInstRank() {
     <tbody>${list.map((s, i) => `<tr data-code="${esc(s.code)}">
       <td class="left"><span class="rank ${i < 3 ? "top" : ""}">${i + 1}</span></td><td class="left">${starBtn(s.code, s.name)}</td>${stockCell(s)}
       <td class="${dirOf(s[lk])}">${signedLots(s[lk])}</td><td class="${dirOf(s[ak])}">${signed(s[ak], 2)}</td>
-      <td class="left">${streakBadge(s[sk])}</td><td class="left rk-bar">${barcode(s[bar], name, true)}</td>
+      <td class="left">${streakBadge(s[sk])}</td><td class="left rk-bar">${barcode(s[bar], name, true, i)}</td>
       <td>${fmt(s.close)}</td>${pctCell(s)}</tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -2670,8 +2679,8 @@ function renderMgOverview() {
     <div class="mg-chart">
       <svg class="chips-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="融資餘額與融券餘額近 ${rows.length} 日走勢">
         <defs><linearGradient id="mgArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".35"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
-        ${at}<path d="${area}" fill="url(#mgArea)"/><path d="${line}" class="mg-line"/>
-        <text x="${W - R}" y="${split + 6}" text-anchor="end" class="ax">融券（張）</text>${sbars}${xl}${hits}
+        ${at}<path d="${area}" fill="url(#mgArea)" class="mg-area"/><path d="${line}" class="mg-line" pathLength="1"/>
+        <text x="${W - R}" y="${split + 6}" text-anchor="end" class="ax">融券（張）</text><g class="reveal-x">${sbars}</g>${xl}${hits}
       </svg>
       <div class="faint chips-foot">上：融資餘額（億元）· 下：融券餘額（張）· 上市＋上櫃</div>
     </div></div>`;
@@ -2689,18 +2698,35 @@ function renderThermo() {
   if (mode === "usage") list = c.stocks.filter((s) => s.mu != null && s.mb >= 300).sort((a, b) => b.mu - a.mu);
   else list = c.stocks.filter((s) => s.mc > 0 && s.mb - s.mc >= 300).map((s) => ({ ...s, surge: (s.mc / (s.mb - s.mc)) * 100 })).sort((a, b) => b.surge - a.surge);
   list = list.slice(0, 10);
-  $("#thermoBody").innerHTML = `<div class="thermo-grid">${list.map((s) => {
+  $("#thermoBody").innerHTML = `<div class="thermo-grid">${list.map((s, i) => {
     const u = s.mu ?? 0, hue = heatHue(u);
-    return `<button class="thermo" data-code="${esc(s.code)}" style="--h:${Math.min(u, 100).toFixed(1)}%; --hue:${hue.toFixed(0)}" title="${esc(s.name)}：融資使用率 ${fmt(u, 1)}%">
-      <span class="th-tube"><span class="th-fill"></span><span class="th-ticks"></span></span>
-      <span class="th-bulb">${fmt(u, u >= 10 ? 0 : 1)}%</span>
+    return `<button class="thermo${u >= 60 ? " hot" : ""}" data-code="${esc(s.code)}" style="--h:${Math.min(u, 100).toFixed(1)}%; --hp:${Math.min(u, 100).toFixed(1)}; --hue:${hue.toFixed(0)}; --i:${i}" title="${esc(s.name)}：融資使用率 ${fmt(u, 1)}%">
+      <span class="th-tube"><span class="th-fill"><i></i><i></i><i></i></span><span class="th-ticks"></span></span>
+      <span class="th-bulb"><span class="th-num" data-to="${u}" data-dec="${u >= 10 ? 0 : 1}">0</span>%</span>
       <b class="th-name">${esc(s.name)}</b>
       <span class="th-sub ${dirOf(s.mc)}">${mode === "surge" ? `融資 +${fmt(s.surge, 1)}%` : `融資 ${signedLots(s.mc)} 張`}</span>
       <span class="th-pct ${dirOf(s.pct)}">股價 ${signed(s.pct)}%</span>
     </button>`;
   }).join("") || `<div class="faint">目前沒有符合的股票</div>`}</div>
   <div class="faint chips-foot">${mode === "usage" ? "融資使用率最高（只列融資 300 張以上）" : "今日融資餘額增加比例最高（前日融資 300 張以上）"} · 溫度越高代表散戶槓桿越重，股價轉弱時容易出現斷頭賣壓</div>`;
-  requestAnimationFrame(() => $$("#thermoBody .thermo").forEach((t) => t.classList.add("on")));
+  // 液柱依序升起，球裡的數字跟著往上跳
+  void $("#thermoBody").offsetHeight; // 先讓瀏覽器算出高度 0 的起點，加上 .on 才會有升起的過渡
+  requestAnimationFrame(() => $$("#thermoBody .thermo").forEach((t, i) => {
+    t.classList.add("on");
+    const n = $(".th-num", t);
+    countUp(n, +n.dataset.to, +n.dataset.dec, 1000, i * 70);
+  }));
+}
+// 數字從 0 跑到目標值（減少動態效果時直接顯示）
+function countUp(el, to, dec = 0, dur = 900, delay = 0) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.textContent = fmt(to, dec); return; }
+  const t0 = performance.now() + delay;
+  const step = (now) => {
+    const k = Math.min(Math.max((now - t0) / dur, 0), 1), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(to * e, dec);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // ---------- 融資、融券、券資比排行 ----------
