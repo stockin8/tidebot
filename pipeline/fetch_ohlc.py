@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -66,7 +67,8 @@ def main():
     kline = json.loads((OUT / "taiex.json").read_text(encoding="utf-8"))
     days = [k["t"].replace("-", "") for k in kline if k["t"] <= market["date"]][-BACKFILL_DAYS:]
     have = {p.stem for p in DIR.glob("[0-9]" * 8 + ".json")}
-    missing = [d for d in days if d not in have]
+    # REFETCH=1：已存在的日子也重抓（例如股票範圍擴大到 ETF 時）
+    missing = days if os.environ.get("REFETCH") == "1" else [d for d in days if d not in have]
     if not missing:
         print(f"個股日 K 已是最新（{len(have)} 天）。")
         return 0

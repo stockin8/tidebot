@@ -89,6 +89,16 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python pipeline/fetch_ohlc.py || echo "::warning::個股日 K 這次沒有更新"
 
+      - name: 更新除權除息預告
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_exdiv.py || echo "::warning::除權除息預告這次沒有更新"
+
+      - name: 更新櫃買指數成分股
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_indexes.py || echo "::warning::櫃買指數成分股這次沒有更新"
+
       - name: 更新休市日曆
         env:
           PYTHONIOENCODING: utf-8

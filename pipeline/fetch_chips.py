@@ -12,6 +12,8 @@
 - 上市個股資券：證交所 MI_MARGN selectType=ALL（張）
 - 上櫃個股資券：櫃買中心 融資融券餘額（張）
 - 上市三大法人金額：證交所 BFI82U（元）
+- 借券賣出餘額：證交所 TWT93U、櫃買中心 信用額度總量管制餘額表（股）
+- 可當沖標的：證交所 TWTB4U、櫃買中心 OpenAPI tpex_securities（只看最新一天）
 """
 from __future__ import annotations
 
@@ -80,6 +82,39 @@ def fetch_margin(ymd: str):
     return out, total
 
 
+def fetch_sbl(ymd: str) -> dict[str, list[int]]:
+    """借券賣出餘額（張）{代號: [當日餘額, 前日餘額]}；上市、上櫃都沒公布時回傳空 dict。"""
+    out: dict[str, list[int]] = {}
+    j = get_json(f"{TWSE_RWD}/marginTrading/TWT93U?date={ymd}&response=json", polite=True)
+    if j.get("date") == ymd:
+        for r in j.get("data") or []:
+            # 代號 名稱 | 融券 6 欄 | 次一營業日限額 | 借券：前日餘額 當日賣出 當日還券 當日調整 當日餘額 …
+            out[r[0].strip()] = [round(num(r[12]) / 1000), round(num(r[8]) / 1000)]
+    d = get_json(f"{TPEX_WWW}/margin/sbl?date={ymd[:4]}/{ymd[4:6]}/{ymd[6:]}&response=json", polite=True)
+    t = (d.get("tables") or [{}])[0]
+    if str(d.get("date", "")) == ymd:
+        for r in t.get("data") or []:
+            out[r[0].strip()] = [round(num(r[12]) / 1000), round(num(r[8]) / 1000)]
+    return out
+
+
+def fetch_daytrade(ymd: str) -> list[str]:
+    """可以現股當沖的代號（上市＋上櫃）。櫃買只提供最新一天，日期對不上就只有上市。"""
+    codes: list[str] = []
+    j = get_json(f"{TWSE_RWD}/dayTrading/TWTB4U?date={ymd}&response=json", polite=True)
+    tables = j.get("tables") or []
+    if len(tables) > 1:
+        codes += [r[0].strip() for r in tables[1].get("data") or []]
+    roc = f"{int(ymd[:4]) - 1911}{ymd[4:]}"
+    try:
+        for r in get_json("https://www.tpex.org.tw/openapi/v1/tpex_securities"):
+            if str(r.get("資料日期", "")).strip() == roc:
+                codes.append(str(r["證券代號"]).strip())
+    except Exception as e:  # noqa: BLE001
+        print(f"   櫃買可當沖標的讀取失敗：{e}")
+    return codes
+
+
 def fetch_market_inst(ymd: str):
     """上市三大法人買賣超金額（億元）。"""
     j = get_json(f"{TWSE_RWD}/fund/BFI82U?type=day&dayDate={ymd}&response=json", polite=True)
@@ -120,6 +155,13 @@ def load_day(ymd: str, need_margin: bool) -> dict | None:
             changed = True
         else:
             print(f"   {ymd} 融資融券尚未公布")
+    if not day.get("sbl"):
+        sbl = fetch_sbl(ymd)
+        if len(sbl) >= 1500:
+            day["sbl"] = sbl
+            changed = True
+        else:
+            print(f"   {ymd} 借券賣出尚未公布")
     if changed:
         DAYS_DIR.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(day, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -167,6 +209,15 @@ def main():
         loaded.append((d, day))
 
     latest_date, latest = loaded[-1]
+    # 可當沖標的只看最新一天（櫃買不提供歷史）
+    if not latest.get("dt"):
+        dt = fetch_daytrade(latest_date.replace("-", ""))
+        if len(dt) >= 1500:
+            latest["dt"] = dt
+            (DAYS_DIR / f"{latest_date.replace('-', '')}.json").write_text(
+                json.dumps(latest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    dt_set = set(latest.get("dt") or [])
+    sbl_days = [x for _, x in loaded if x.get("sbl")]
     # 融資融券：最新一天還沒公布時，用最近一個有資料的日子
     margin_days = [(d, x) for d, x in loaded if x.get("margin")]
     m_date, m_day = margin_days[-1] if margin_days else (None, {})
@@ -179,7 +230,10 @@ def main():
               "fa5", "ta5", "fa20", "ta20",  # 近 5／20 日累計金額（億元，估算＝張數 × 1000 × 最新收盤）
               "fbar", "tbar",              # 近 20 日每天買賣超（張），畫籌碼條碼用
               "mb", "mc", "sb", "sc",      # 融資餘額、融資增減、融券餘額、融券增減（張）
-              "ssr", "mu"]                 # 券資比（%）、融資使用率（%）
+              "ssr", "mu",                 # 券資比（%）、融資使用率（%）
+              "ms", "ss",                  # 融資、融券餘額連續增加（正）／減少（負）天數
+              "sbl", "sblc", "sbls",       # 借券賣出餘額、今日增減（張）、連續增減天數
+              "dt"]                        # 可現股當沖（1／0；不知道時為 null）
     rows = []
     for s in market["stocks"]:
         st = dict(zip(market["stocks_fields"], s))
@@ -196,6 +250,9 @@ def main():
             mc, sc = mb - mprev, sb - sprev
             ssr = round(sb / mb * 100, 2) if mb else None
             mu = round(mb / limit * 100, 2) if limit else None
+        mg_hist = [x["margin"][code] for x in (y for _, y in loaded if y.get("margin")) if code in x["margin"]]
+        sb_hist = [x["sbl"][code] for x in sbl_days if code in x["sbl"]]
+        sbl_now = sb_hist[-1] if sbl_days and code in sbl_days[-1]["sbl"] else None
         rows.append([
             code, st["name"], st["mkt"], st["ind"], st["close"], st["pct"],
             streak(f), streak(t), streak(dl),
@@ -204,6 +261,11 @@ def main():
             round(sum(f[-5:]) * px, 2), round(sum(t[-5:]) * px, 2), round(sum(f) * px, 2), round(sum(t) * px, 2),
             f, t,
             mb, mc, sb, sc, ssr, mu,
+            streak([a[0] - a[1] for a in mg_hist]) if mg else None,
+            streak([a[2] - a[3] for a in mg_hist]) if mg else None,
+            sbl_now[0] if sbl_now else None, sbl_now[0] - sbl_now[1] if sbl_now else None,
+            streak([a[0] - a[1] for a in sb_hist]) if sbl_now else None,
+            (1 if code in dt_set else 0) if dt_set else None,
         ])
 
     chips = dict(

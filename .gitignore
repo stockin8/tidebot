@@ -6,3 +6,5 @@ __pycache__/
 Thumbs.db
 # 個股歷史檔在發佈時由 pipeline/build_stocks.py 產生
 web/data/stocks/
+web/data/tech.json
+web/data/flow.json

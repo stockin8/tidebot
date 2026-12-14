@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import math
@@ -126,8 +127,14 @@ def limit_prices(prev: float) -> tuple[float, float]:
 
 
 # ---------- 個股資料 ----------
+# ETF 代號：00 開頭、4～6 碼、可能帶 A（主動）、B（債券）、L（槓桿）、R（反向）等字尾
+# 不含 01 開頭的 REITs、02 開頭的 ETN
+ETF_RE = re.compile(r"^00\d{2,4}[A-Z]?$")
+ETF_IND = "ETF"
+
+
 def load_stocks():
-    """合併上市、上櫃普通股當日行情與產業別。"""
+    """合併上市、上櫃普通股與 ETF 當日行情與產業別（ETF 的產業記為 ETF，kind＝etf）。"""
     basic_l = get_json(f"{TWSE_OPENAPI}/opendata/t187ap03_L")
     basic_o = get_json(f"{TPEX_OPENAPI}/mopsfin_t187ap03_O")
     ind_l = {b["公司代號"].strip(): b["產業別"].strip() for b in basic_l}
@@ -136,21 +143,23 @@ def load_stocks():
     stocks = []
     for r in get_json(f"{TWSE_OPENAPI}/exchangeReport/STOCK_DAY_ALL"):
         code = r["Code"].strip()
-        if code not in ind_l:
-            continue  # 只保留普通股（排除 ETF、權證等）
+        etf = code not in ind_l and bool(ETF_RE.match(code))
+        if code not in ind_l and not etf:
+            continue  # 只保留普通股與 ETF（排除權證、REITs、ETN 等）
         close, chg = num(r["ClosingPrice"]), num(r["Change"])
         stocks.append(dict(
-            code=code, name=r["Name"].strip(), mkt="上市", ind=ind_l[code],
+            code=code, name=r["Name"].strip(), mkt="上市", ind=ETF_IND if etf else ind_l[code], kind="etf" if etf else "stock",
             close=close, chg=chg, value=num(r["TradeValue"]), vol=num(r["TradeVolume"]),
             date=roc_to_iso(r["Date"]),
         ))
     for r in get_json(f"{TPEX_OPENAPI}/tpex_mainboard_daily_close_quotes"):
         code = r["SecuritiesCompanyCode"].strip()
-        if code not in ind_o:
+        etf = code not in ind_o and bool(ETF_RE.match(code))
+        if code not in ind_o and not etf:
             continue
         close, chg = num(r["Close"]), num(r["Change"])
         stocks.append(dict(
-            code=code, name=r["CompanyName"].strip(), mkt="上櫃", ind=ind_o[code],
+            code=code, name=r["CompanyName"].strip(), mkt="上櫃", ind=ETF_IND if etf else ind_o[code], kind="etf" if etf else "stock",
             close=close, chg=chg, value=num(r["TransactionAmount"]), vol=num(r["TradingShares"]),
             date=roc_to_iso(r["Date"]),
         ))
@@ -169,7 +178,7 @@ def load_stocks():
         s["traded"] = traded
         s["pct"] = round(s["chg"] / prev * 100, 2) if traded and prev > 0 else 0.0
         s["limit"] = 0
-        if traded and prev > 0:
+        if traded and prev > 0 and s["kind"] == "stock":
             up, dn = limit_prices(prev)
             if s["close"] >= up - 1e-6:
                 s["limit"] = 1
@@ -412,7 +421,8 @@ def main():
     stocks = load_stocks()
     data_date = max(s["date"] for s in stocks)
     stocks = [s for s in stocks if s["date"] == data_date]
-    traded = [s for s in stocks if s["traded"]]
+    traded_all = [s for s in stocks if s["traded"]]
+    traded = [s for s in traded_all if s["kind"] == "stock"]  # 市場統計、產業、分布、排行只看普通股
     ymd = data_date.replace("-", "")
 
     print("2/5 下載指數與櫃買市場統計…")
@@ -516,15 +526,16 @@ def main():
         ),
         # 全部普通股精簡清單：[代號, 名稱, 市場, 產業, 收盤, 漲跌幅%, 成交值(億), 漲跌停]
         # 供搜尋與產業下鑽使用
-        stocks_fields=["code", "name", "mkt", "ind", "close", "pct", "value", "limit", "fi", "it", "chg"],
-        stocks=[[s["code"], s["name"], s["mkt"], INDUSTRY.get(s["ind"], "其他"), s["close"], s["pct"],
-                 round(s["value"] / 1e8, 3), s["limit"], round(s["fi"], 3), round(s["it"], 3), round(s["chg"], 2)]
-                for s in sorted(traded, key=lambda s: -s["value"])],
+        # 普通股與 ETF 都在這份清單（etf＝1 為 ETF）；搜尋、持股、個股頁、選股用
+        stocks_fields=["code", "name", "mkt", "ind", "close", "pct", "value", "limit", "fi", "it", "chg", "etf"],
+        stocks=[[s["code"], s["name"], s["mkt"], ETF_IND if s["kind"] == "etf" else INDUSTRY.get(s["ind"], "其他"), s["close"], s["pct"],
+                 round(s["value"] / 1e8, 3), s["limit"], round(s["fi"], 3), round(s["it"], 3), round(s["chg"], 2), int(s["kind"] == "etf")]
+                for s in sorted(traded_all, key=lambda s: -s["value"])],
         sources=["臺灣證券交易所", "證券櫃檯買賣中心"],
     )
     (OUT / "market.json").write_text(json.dumps(market, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (OUT / "taiex.json").write_text(json.dumps(kline, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"完成：{data_date} 盤後，普通股 {len(traded)} 檔、產業 {len(industries)} 個、K 線 {len(kline)} 根"
+    print(f"完成：{data_date} 盤後，普通股 {len(traded)} 檔、ETF {len(traded_all) - len(traded)} 檔、產業 {len(industries)} 個、K 線 {len(kline)} 根"
           + ("" if not missing else f"（部分資料缺少：{'、'.join(missing)}）"))
     return 0
 

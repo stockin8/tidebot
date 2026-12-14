@@ -69,6 +69,21 @@ def metrics(levels: list) -> dict:
     )
 
 
+def week_streak(vals: list) -> int:
+    """從最新一週往回數，比例連續增加（正）或減少（負）幾週；遇到持平或缺資料就停。"""
+    n = sign = 0
+    for i in range(len(vals) - 1, 0, -1):
+        a, b = vals[i], vals[i - 1]
+        if a is None or b is None or round(a - b, 2) == 0:
+            break
+        sg = 1 if a > b else -1
+        if sign and sg != sign:
+            break
+        sign = sg
+        n += 1
+    return n * sign
+
+
 def main():
     DIR.mkdir(parents=True, exist_ok=True)
     out_file = OUT / "holders.json"
@@ -130,6 +145,7 @@ def main():
               "big", "dbig", "bigppl", "dbigppl", "b400", "db400", "retail", "dretail",
               "holders", "dholders", "rppl", "drppl",
               "series",  # 千張大戶比例的每週歷史（%）
+              "bigs", "rets",  # 千張大戶比例、散戶比例連續增加（正）／減少（負）的週數
               "dist", "ppl"]  # 第 1～15 級的持股比例（%）與人數
     hi = {d: i for i, d in enumerate(hist["dates"])}
     rows = []
@@ -141,12 +157,14 @@ def main():
         m = metrics(lv)
         pm = metrics(prev["stocks"][st["code"]]) if prev and st["code"] in prev["stocks"] else None
         d = (lambda k, nd=2: round(m[k] - pm[k], nd) if pm else None)
-        series = [x[0] if x else None for x in hist["stocks"].get(st["code"], [])]
+        hs = hist["stocks"].get(st["code"], [])
+        series = [x[0] if x else None for x in hs]
         rows.append([
             st["code"], st["name"], st["mkt"], st["ind"], st["close"], st["pct"],
             m["big"], d("big"), m["big_ppl"], d("big_ppl", 0), m["b400"], d("b400"), m["retail"], d("retail"),
             m["holders"], d("holders", 0), m["retail_ppl"], d("retail_ppl", 0),
             series,
+            week_streak([x[0] if x else None for x in hs]), week_streak([x[2] if x else None for x in hs]),
             [round(x[2], 2) for x in lv[:15]], [x[0] for x in lv[:15]],
         ])
 
