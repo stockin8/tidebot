@@ -2048,3 +2048,24 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
 .tooltip .tt-help li::marker { color: var(--brand); }
 @media (hover: none) { .card-title .help-btn { width: 22px; height: 22px; } }
 .tooltip { background: color-mix(in srgb, var(--card-solid) 96%, transparent); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); }
+
+/* 個股 K 線：除權息、副圖、分價量 */
+.stk-ctrls { align-items: center; }
+.stk-vp[aria-pressed="true"] { color: var(--text-1); border-color: var(--brand); background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.stk-svg .ex-line { stroke: var(--c-dealer); stroke-width: 1; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
+.stk-svg .ex-tag rect { fill: color-mix(in srgb, var(--c-dealer) 22%, var(--card-solid)); stroke: var(--c-dealer); stroke-width: 1; }
+.stk-svg .ex-tag text { fill: var(--c-dealer); font-size: 10.5px; font-weight: 700; }
+.stk-svg .ex-t { fill: var(--c-dealer); font-weight: 700; }
+.stk-svg .vp { opacity: .32; pointer-events: none; }
+.stk-svg .vp.sup { fill: var(--c-trust); } .stk-svg .vp.res { fill: #fb923c; } .stk-svg .vp.poc { fill: var(--brand); opacity: .6; }
+.stk-svg .vp-t { fill: var(--text-2); font-size: 11px; font-family: var(--mono); paint-order: stroke; stroke: var(--card-solid); stroke-width: 3px; pointer-events: none; }
+.stk-svg .sub-g { stroke: var(--line-strong); stroke-dasharray: 3 3; }
+.stk-svg .sub-l { fill: none; stroke-width: 1.4; }
+.stk-svg .sub-l.k { stroke: var(--ma5); } .stk-svg .sub-l.d { stroke: var(--ma20); }
+.stk-svg .sl-k { fill: var(--ma5); } .stk-svg .sl-d { fill: var(--ma20); }
+.stk-svg .sl-f { fill: var(--c-foreign); } .stk-svg .sl-t { fill: var(--c-trust); }
+.stk-svg .osc { opacity: .55; } .stk-svg .osc.up { fill: var(--up); } .stk-svg .osc.down { fill: var(--down); }
+.stk-svg .ib.f { fill: var(--c-foreign); } .stk-svg .ib.t { fill: var(--c-trust); }
+.stk-svg .mg-area { fill: color-mix(in srgb, var(--ma5) 16%, transparent); }
+.stk-val b { font-size: 14px; }
+@media (max-width: 640px) { .stk-ctrls .seg button { padding-left: 8px; padding-right: 8px; } }

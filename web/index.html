@@ -643,9 +643,13 @@
               <div class="card-head">
                 <div>
                   <div class="card-title"><span class="dot" aria-hidden="true"></span>個股 K 線</div>
-                  <div class="card-sub" id="stkKlineBodySub">日 K · 均線 5／20／60 · 滾輪縮放、拖曳平移</div>
+                  <div class="card-sub" id="stkKlineBodySub">日 K · 均線 5／20／60 · 除權息標記 · 副圖與分價量</div>
                 </div>
-                <div class="seg" role="group" aria-label="期間" id="stkRange"><button data-v="63" aria-pressed="true">3 個月</button><button data-v="126" aria-pressed="false">6 個月</button><button data-v="all" aria-pressed="false">全部</button></div>
+                <div class="flow-ctrls stk-ctrls">
+                  <div class="seg" role="group" aria-label="副圖" id="stkSub"><button data-v="vol" aria-pressed="true">量</button><button data-v="kd" aria-pressed="false">KD</button><button data-v="macd" aria-pressed="false">MACD</button><button data-v="rsi" aria-pressed="false">RSI</button><button data-v="inst" aria-pressed="false">法人</button><button data-v="margin" aria-pressed="false">融資</button></div>
+                  <button class="btn ghost sm stk-vp" id="stkVP" type="button" aria-pressed="false" title="在 K 線右側顯示各價位的累積成交量">分價量</button>
+                  <div class="seg" role="group" aria-label="期間" id="stkRange"><button data-v="63" aria-pressed="true">3 個月</button><button data-v="126" aria-pressed="false">6 個月</button><button data-v="all" aria-pressed="false">全部</button></div>
+                </div>
               </div>
               <div class="card-body" id="stkKlineBody"><div class="skeleton" style="height:380px"></div></div>
             </div>

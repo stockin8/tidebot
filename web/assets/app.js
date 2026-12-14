@@ -128,7 +128,7 @@ function renderAll() {
   animateCounts();
   loadExdiv().then(() => {
     renderExdiv();
-    if (currentPage() === "stock" && STK.code) { const m = state.market.stocks.find((x) => x.code === STK.code); if (m) renderStkHead(m); }
+    if (currentPage() === "stock" && STK.code) { const m = state.market.stocks.find((x) => x.code === STK.code); if (m) renderStkHead(m); if (STK.data) renderStkKline(); }
     renderTrack();
   });
   if (chipsWaiting) { chipsWaiting = false; ensureChips(true); }
@@ -3149,6 +3149,9 @@ const SCR_FIELDS = [
   { g: "行情", k: "ind", l: "產業", cat: () => [...new Set(state.market.stocks.map((s) => s.ind))].sort((a, b) => a.localeCompare(b, "zh-Hant")), get: (r) => r.m.ind },
   { g: "行情", k: "cap", l: "股本（估）", u: "億", d: 1, get: (r) => (r.t?.sh ? r.t.sh / 1e4 : null), hint: "集保總股數 × 面額 10 元估算；面額不是 10 元的股票會有落差" },
   { g: "行情", k: "mcap", l: "市值（估）", u: "億", d: 0, get: (r) => (r.t?.sh ? (r.t.sh * 1000 * r.m.close) / 1e8 : null), hint: "集保總股數 × 收盤價估算" },
+  { g: "基本", k: "pe", l: "本益比", u: "倍", d: 2, get: (r) => state.valuation?.map.get(r.m.code)?.pe ?? null, hint: "交易所公布；虧損的公司沒有本益比" },
+  { g: "基本", k: "dy", l: "殖利率", u: "%", d: 2, get: (r) => state.valuation?.map.get(r.m.code)?.dy ?? null, hint: "交易所公布，以最近一年度的股利計算" },
+  { g: "基本", k: "pb", l: "股價淨值比", u: "倍", d: 2, get: (r) => state.valuation?.map.get(r.m.code)?.pb ?? null, hint: "股價 ÷ 每股淨值；小於 1 代表股價低於帳面價值" },
   { g: "行情", k: "dt", l: "可現股當沖", cat: () => ["是", "否"], get: (r) => (r.c?.dt == null ? null : r.c.dt ? "是" : "否") },
   { g: "技術", k: "rsi", l: "RSI（14 日）", u: "", d: 1, get: (r) => r.t?.rsi ?? null, hint: "70 以上常視為過熱、30 以下為超跌" },
   { g: "技術", k: "ma20gap", l: "股價距 20 日均線", u: "%", d: 2, get: (r) => (r.t?.ma20 ? (r.m.close / r.t.ma20 - 1) * 100 : null), hint: "正數＝站在 20 日均線之上" },
@@ -3223,7 +3226,15 @@ const scr = (() => {
   try { const x = JSON.parse(localStorage.getItem(SCR_KEY)); if (x && Array.isArray(x.conds)) return x; } catch { /* 用預設 */ }
   return { conds: SCR_PRESETS[0].conds.map((c) => ({ ...c })), sort: null };
 })();
-let scrRows = null, scrWaiting = false, scrRendered = false, techPromise = null, indexesPromise = null;
+let scrRows = null, scrWaiting = false, scrRendered = false, techPromise = null, indexesPromise = null, valuationPromise = null;
+// 本益比、殖利率、淨值比（pipeline/fetch_valuation.py）；讀不到時相關欄位顯示「—」
+function loadValuation() {
+  if (!valuationPromise) valuationPromise = fetch("data/valuation.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+    state.valuation = j ? { date: j.date, map: new Map(Object.entries(j.stocks).map(([k, v]) => [k, { pe: v[0], dy: v[1], pb: v[2] }])) } : null;
+    return state.valuation;
+  });
+  return valuationPromise;
+}
 // 櫃買指數成分股（pipeline/fetch_indexes.py）；讀不到時這些條件一律不成立
 function loadIndexes() {
   if (!indexesPromise) indexesPromise = fetch("data/indexes.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
@@ -3253,7 +3264,7 @@ function ensureScreener(force = false) {
   if (!force && !scrVisible()) return;
   if (scrRendered) return;
   if (!state.market) { scrWaiting = true; return; }
-  Promise.all([loadChips(), loadHolders(), loadTech(), loadExdiv(), loadIndexes()]).then(([c, h, t]) => {
+  Promise.all([loadChips(), loadHolders(), loadTech(), loadExdiv(), loadIndexes(), loadValuation()]).then(([c, h, t]) => {
     if (scrRendered) return;
     scrRows = state.market.stocks.map((m) => ({ m, c: c.byCode.get(m.code), h: h.byCode.get(m.code), t: t.map.get(m.code) }));
     // 上市普通股的市值排名（集保股數 × 收盤價，本站估算）
@@ -3460,7 +3471,7 @@ function renderScrResults(list) {
 // 這頁的模組跟著「目前看的股票」，所以不能加入我的空間
 // ==========================================================================
 const STOCK_MODULES = ["stkKline", "stkInfo", "stkChips", "stkMargin", "stkHolders", "stkScreens"];
-const STK = { code: null, data: null, win: null, hover: null, drag: null, token: 0 };
+const STK = { code: null, data: null, win: null, hover: null, drag: null, token: 0, sub: "vol", vp: false };
 const stockCode = () => (location.hash.match(/^#\/stock\/([0-9A-Za-z]+)/) || [])[1] || null;
 let stkWaiting = false;
 
@@ -3490,6 +3501,7 @@ function ensureStockPage() {
       STK.data = d;
       renderStkKline(); renderStkInfo(m);
     });
+  loadValuation().then(() => { if (token === STK.token && STK.data !== null) renderStkInfo(m); });
   loadChips().then(() => { if (token === STK.token) { renderStkChips(m); renderStkMargin(m); } }).catch(() => { $("#stkChipsBody").innerHTML = `<div class="faint">籌碼資料讀取失敗</div>`; });
   loadHolders().then((h) => {
     if (token !== STK.token) return;
@@ -3536,19 +3548,55 @@ function stkSetRange(v) {
   const n = STK.data?.t.length || 0;
   STK.win = [Math.max(0, v === "all" ? 0 : n - +v), n];
 }
+// 個股 K 線的指標：以整段資料計算（KD、MACD 需要前面的資料暖身），畫圖時只取視窗內那段
+function stkIndicators(d) {
+  if (d._ind) return d._ind;
+  const n = d.c.length;
+  const K = [], D = [];
+  let k = 50, dd = 50;
+  for (let i = 0; i < n; i++) { // KD(9,3,3)
+    let hi = -Infinity, lo = Infinity;
+    for (let j = Math.max(0, i - 8); j <= i; j++) { hi = Math.max(hi, d.h[j]); lo = Math.min(lo, d.l[j]); }
+    const rsv = hi === lo ? 50 : ((d.c[i] - lo) / (hi - lo)) * 100;
+    k = (k * 2) / 3 + rsv / 3; dd = (dd * 2) / 3 + k / 3;
+    K.push(k); D.push(dd);
+  }
+  const DIF = [], DEA = [], OSC = []; // MACD(12,26,9)
+  let ef = d.c[0], es = d.c[0], dea = null;
+  for (const x of d.c) {
+    ef += ((x - ef) * 2) / 13; es += ((x - es) * 2) / 27;
+    const dif = ef - es;
+    dea = dea == null ? dif : dea + ((dif - dea) * 2) / 10;
+    DIF.push(dif); DEA.push(dea); OSC.push(dif - dea);
+  }
+  const RSI = Array(n).fill(null); // RSI(14)，威爾德平滑
+  let ag = 0, al = 0;
+  for (let i = 1; i < n; i++) {
+    const g = Math.max(d.c[i] - d.c[i - 1], 0), l = Math.max(d.c[i - 1] - d.c[i], 0);
+    if (i <= 14) { ag += g / 14; al += l / 14; } else { ag = (ag * 13 + g) / 14; al = (al * 13 + l) / 14; }
+    if (i >= 14) RSI[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+  }
+  const pos = new Map((d.ct || []).map((t, j) => [t, j]));
+  const pick = (arr) => d.t.map((t) => (arr && pos.has(t) ? arr[pos.get(t)] ?? null : null));
+  d._ind = { K, D, DIF, DEA, OSC, RSI, FI: pick(d.fi), IT: pick(d.it), MB: pick(d.mb) };
+  return d._ind;
+}
+const STK_SUBS = { vol: "成交量", kd: "KD", macd: "MACD", rsi: "RSI", inst: "法人", margin: "融資" };
+
 function renderStkKline() {
   const box = $("#stkKlineBody"), d = STK.data;
   if (!d || d.t.length < 2) {
     box.innerHTML = `<div class="hd-wait"><b>這檔股票的 K 線資料還在累積中</b><span class="faint">個股日 K 從本站開始收集的日子起算，資料會每天增加。</span></div>`;
     return;
   }
-  const n = d.t.length;
+  const n = d.t.length, sub = STK.sub || "vol";
   if (!STK.win) stkSetRange($("#stkRange button[aria-pressed='true']")?.dataset.v || "126");
   const [a, b] = STK.win;
+  const ind = stkIndicators(d);
   const ma = (k) => d.c.map((_, i) => (i + 1 >= k ? d.c.slice(i + 1 - k, i + 1).reduce((x, y) => x + y, 0) / k : null));
   const MA = { 5: ma(5), 20: ma(20), 60: ma(60) };
-  const W = Math.max(box.clientWidth, 320), PH = 250, VH = 64, GAP = 14, L = 6, R = 58, T = 26, B = 20;
-  const H = T + PH + GAP + VH + B;
+  const W = Math.max(box.clientWidth, 320), PH = 250, SH = sub === "vol" ? 64 : 92, GAP = 14, L = 6, R = 58, T = 26, B = 20;
+  const H = T + PH + GAP + SH + B, S0 = T + PH + GAP;
   const idx = [...Array(b - a).keys()].map((i) => a + i);
   let hi = Math.max(...idx.map((i) => d.h[i])), lo = Math.min(...idx.map((i) => d.l[i]));
   idx.forEach((i) => [5, 20, 60].forEach((k) => { const v = MA[k][i]; if (v != null) { hi = Math.max(hi, v); lo = Math.min(lo, v); } }));
@@ -3556,34 +3604,107 @@ function renderStkKline() {
   hi += pad; lo -= pad;
   const step = (W - L - R) / (b - a), bw = Math.max(Math.min(step * 0.68, 14), 1);
   const X = (i) => L + step * (i - a) + step / 2, Y = (v) => T + PH * (1 - (v - lo) / (hi - lo));
-  const vmax = Math.max(...idx.map((i) => d.v[i]), 1), VY = (v) => T + PH + GAP + VH * (1 - v / vmax);
   const ticks = niceTicks(lo, hi, 5);
   const grid = ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" class="gl"/><text x="${W - R + 6}" y="${Y(t) + 4}" class="ax">${fmt(t, t >= 100 ? 0 : 2)}</text>`).join("");
-  const candles = idx.map((i) => {
+  const clsOf = (i) => {
     const up = d.c[i] > d.o[i] || (d.c[i] === d.o[i] && i > 0 && d.c[i] >= d.c[i - 1]);
-    const cls = d.c[i] === d.o[i] && i > 0 && d.c[i] === d.c[i - 1] ? "flat" : up ? "up" : "down";
-    const x = X(i), y1 = Y(Math.max(d.o[i], d.c[i])), y2 = Y(Math.min(d.o[i], d.c[i]));
+    return d.c[i] === d.o[i] && i > 0 && d.c[i] === d.c[i - 1] ? "flat" : up ? "up" : "down";
+  };
+  const candles = idx.map((i) => {
+    const cls = clsOf(i), x = X(i), y1 = Y(Math.max(d.o[i], d.c[i])), y2 = Y(Math.min(d.o[i], d.c[i]));
     return `<line class="wick ${cls}" x1="${x}" x2="${x}" y1="${Y(d.h[i])}" y2="${Y(d.l[i])}"/>
-      <rect class="body ${cls}" x="${(x - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(y2 - y1, 1).toFixed(1)}"/>
-      <rect class="vol ${cls}" x="${(x - bw / 2).toFixed(1)}" y="${VY(d.v[i]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(T + PH + GAP + VH - VY(d.v[i])).toFixed(1)}"/>`;
+      <rect class="body ${cls}" x="${(x - bw / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(y2 - y1, 1).toFixed(1)}"/>`;
   }).join("");
   const line = (k) => { const pts = idx.filter((i) => MA[k][i] != null).map((i) => `${X(i).toFixed(1)},${Y(MA[k][i]).toFixed(1)}`); return pts.length > 1 ? `<polyline class="ma ma${k}" points="${pts.join(" ")}"/>` : ""; };
+
+  // ---- 除權息標記（原始價未還原，除權息那天會有缺口） ----
+  const tIdx = new Map(d.t.map((t, i) => [t, i]));
+  const exs = (state.exdiv?.pastByCode?.get(STK.code) || []).map((x) => ({ ...x, i: tIdx.get(x.d) })).filter((x) => x.i != null && x.i >= a && x.i < b);
+  const exAt = new Map(exs.map((x) => [x.i, x]));
+  const exMarks = exs.map((x) => `<line class="ex-line" x1="${X(x.i)}" x2="${X(x.i)}" y1="${T}" y2="${T + PH}"/>
+    <g class="ex-tag" transform="translate(${X(x.i).toFixed(1)},${T + PH - 12})"><rect x="${x.kind.length > 1 ? -14 : -9}" y="-9" width="${x.kind.length > 1 ? 28 : 18}" height="17" rx="5"/><text y="4" text-anchor="middle">${esc(x.kind)}</text></g>`).join("");
+
+  // ---- 分價量：這段期間每個價位帶累積的成交量（每天的量平均分到當天最高～最低之間） ----
+  let vp = "";
+  if (STK.vp) {
+    const NB = 24, bins = Array(NB).fill(0), bh = (hi - lo) / NB;
+    idx.forEach((i) => {
+      const s = Math.max(0, Math.floor((d.l[i] - lo) / bh)), e = Math.min(NB - 1, Math.floor((d.h[i] - lo) / bh));
+      for (let k = s; k <= e; k++) bins[k] += d.v[i] / (e - s + 1);
+    });
+    const bmax = Math.max(...bins) || 1, poc = bins.indexOf(bmax), maxW = (W - L - R) * 0.3, last = d.c[b - 1];
+    vp = bins.map((v, k) => {
+      const y1 = Y(lo + (k + 1) * bh), y2 = Y(lo + k * bh), w = (v / bmax) * maxW, mid = lo + (k + 0.5) * bh;
+      return `<rect class="vp ${k === poc ? "poc" : mid <= last ? "sup" : "res"}" x="${(W - R - w).toFixed(1)}" y="${(y1 + 0.5).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(y2 - y1 - 1, 1).toFixed(1)}"/>`;
+    }).join("") + `<text class="vp-t" x="${W - R - 6}" y="${(Y(lo + (poc + 0.5) * bh) - 6).toFixed(1)}" text-anchor="end">最大量 ${fmt(lo + (poc + 0.5) * bh)}</text>`;
+  }
+
+  // ---- 副圖 ----
+  const subLine = (arr, sy, cls) => { const pts = idx.filter((i) => arr[i] != null).map((i) => `${X(i).toFixed(1)},${sy(arr[i]).toFixed(1)}`); return pts.length > 1 ? `<polyline class="sub-l ${cls}" points="${pts.join(" ")}"/>` : ""; };
+  const guide = (y, label) => `<line class="sub-g" x1="${L}" x2="${W - R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}"/><text x="${W - R + 6}" y="${(y + 4).toFixed(1)}" class="ax">${label}</text>`;
+  let subSvg = "", subNote = "";
+  if (sub === "vol") {
+    const vmax = Math.max(...idx.map((i) => d.v[i]), 1), VY = (v) => S0 + SH * (1 - v / vmax);
+    subSvg = idx.map((i) => `<rect class="vol ${clsOf(i)}" x="${(X(i) - bw / 2).toFixed(1)}" y="${VY(d.v[i]).toFixed(1)}" width="${bw.toFixed(1)}" height="${(S0 + SH - VY(d.v[i])).toFixed(1)}"/>`).join("")
+      + `<text x="${W - R + 6}" y="${S0 + 10}" class="ax">量</text>`;
+  } else if (sub === "kd" || sub === "rsi") {
+    const sy = (v) => S0 + SH * (1 - v / 100);
+    const [g1, g2] = sub === "kd" ? [20, 80] : [30, 70];
+    subSvg = guide(sy(g2), g2) + guide(sy(g1), g1) + (sub === "kd" ? subLine(ind.K, sy, "k") + subLine(ind.D, sy, "d") : subLine(ind.RSI, sy, "k"));
+  } else if (sub === "macd") {
+    const m = Math.max(...idx.flatMap((i) => [Math.abs(ind.DIF[i]), Math.abs(ind.DEA[i]), Math.abs(ind.OSC[i])]), 1e-9);
+    const sy = (v) => S0 + SH / 2 - (v / m) * (SH / 2 - 2);
+    subSvg = guide(sy(0), 0) + idx.map((i) => { const y = sy(ind.OSC[i]), z = sy(0); return `<rect class="osc ${ind.OSC[i] >= 0 ? "up" : "down"}" x="${(X(i) - bw / 2).toFixed(1)}" y="${Math.min(y, z).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(Math.abs(z - y), 0.5).toFixed(1)}"/>`; }).join("")
+      + subLine(ind.DIF, sy, "k") + subLine(ind.DEA, sy, "d");
+  } else if (sub === "inst") {
+    const have = idx.filter((i) => ind.FI[i] != null);
+    if (!have.length) subNote = "法人資料不在這段期間（本站保留近 20 多個交易日，往左拖曳到最近）";
+    const m = Math.max(...have.flatMap((i) => [Math.abs(ind.FI[i]), Math.abs(ind.IT[i] || 0)]), 1);
+    const sy = (v) => S0 + SH / 2 - (v / m) * (SH / 2 - 2), hw = Math.max(bw / 2, 0.8);
+    subSvg = guide(sy(0), 0) + have.map((i) => {
+      const z = sy(0), f = sy(ind.FI[i]), t = sy(ind.IT[i] || 0);
+      return `<rect class="ib f" x="${(X(i) - hw).toFixed(1)}" y="${Math.min(f, z).toFixed(1)}" width="${hw.toFixed(1)}" height="${Math.max(Math.abs(z - f), 0.5).toFixed(1)}"/>
+        <rect class="ib t" x="${X(i).toFixed(1)}" y="${Math.min(t, z).toFixed(1)}" width="${hw.toFixed(1)}" height="${Math.max(Math.abs(z - t), 0.5).toFixed(1)}"/>`;
+    }).join("");
+  } else if (sub === "margin") {
+    const have = idx.filter((i) => ind.MB[i] != null);
+    if (!have.length) subNote = "融資資料不在這段期間（本站保留近 20 多個交易日，往左拖曳到最近）";
+    const vals = have.map((i) => ind.MB[i]), mx = Math.max(...vals, 1), mn = Math.min(...vals, mx);
+    const span = mx - mn || mx * 0.05 || 1, sy = (v) => S0 + 4 + (SH - 8) * (1 - (v - mn) / span);
+    const pts = have.map((i) => `${X(i).toFixed(1)},${sy(ind.MB[i]).toFixed(1)}`);
+    subSvg = have.length ? `<polygon class="mg-area" points="${X(have[0]).toFixed(1)},${S0 + SH} ${pts.join(" ")} ${X(have.at(-1)).toFixed(1)},${S0 + SH}"/><polyline class="sub-l k" points="${pts.join(" ")}"/>`
+      + `<text x="${W - R + 6}" y="${S0 + 10}" class="ax">${fmt(mx, 0)}</text><text x="${W - R + 6}" y="${S0 + SH}" class="ax">${fmt(mn, 0)}</text>` : "";
+  }
+  if (subNote) subSvg += `<text x="${(L + W - R) / 2}" y="${S0 + SH / 2 + 4}" text-anchor="middle" class="ax">${subNote}</text>`;
+
   const every = Math.ceil((b - a) / Math.max(Math.floor((W - L - R) / 80), 2));
   const xl = idx.filter((i, k) => k % every === 0).map((i) => `<text x="${X(i)}" y="${H - 4}" text-anchor="middle" class="ax">${d.t[i].slice(2).replaceAll("-", "/")}</text>`).join("");
   const hv = STK.hover != null && STK.hover >= a && STK.hover < b ? STK.hover : b - 1;
-  const legend = (i) => `<tspan class="lg-d">${d.t[i]}</tspan>${W < 560 ? "" : `　開 ${fmt(d.o[i])}　高 ${fmt(d.h[i])}　低 ${fmt(d.l[i])}`}　收 <tspan class="${i > 0 ? dirOf(d.c[i] - d.c[i - 1]) : ""}">${fmt(d.c[i])}${i > 0 ? `（${signed(((d.c[i] - d.c[i - 1]) / d.c[i - 1]) * 100)}%）` : ""}</tspan>　量 ${fmt(d.v[i], 0)} 張`;
+  const ex = exAt.get(hv);
+  const legend = (i) => `<tspan class="lg-d">${d.t[i]}</tspan>${W < 560 ? "" : `　開 ${fmt(d.o[i])}　高 ${fmt(d.h[i])}　低 ${fmt(d.l[i])}`}　收 <tspan class="${i > 0 ? dirOf(d.c[i] - d.c[i - 1]) : ""}">${fmt(d.c[i])}${i > 0 ? `（${signed(((d.c[i] - d.c[i - 1]) / d.c[i - 1]) * 100)}%）` : ""}</tspan>　量 ${fmt(d.v[i], 0)} 張${ex ? `　<tspan class="ex-t">除${esc(ex.kind)} ${fmt(ex.val, ex.val < 1 ? 3 : 2)} 元</tspan>` : ""}`;
   const malegend = (i) => [5, 20, 60].map((k) => `<tspan class="ma-t ma${k}">MA${k} ${MA[k][i] != null ? fmt(MA[k][i]) : "—"}</tspan>`).join("　");
+  const n1 = (v, dg = 1) => (v == null ? "—" : fmt(v, dg));
+  const lots = (v) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v), 0)}`);
+  const subLegend = {
+    vol: "",
+    kd: `<tspan class="sl-k">K ${n1(ind.K[hv])}</tspan>　<tspan class="sl-d">D ${n1(ind.D[hv])}</tspan>`,
+    rsi: `<tspan class="sl-k">RSI(14) ${n1(ind.RSI[hv])}</tspan>`,
+    macd: `<tspan class="sl-k">DIF ${n1(ind.DIF[hv], 2)}</tspan>　<tspan class="sl-d">MACD ${n1(ind.DEA[hv], 2)}</tspan>　柱 ${n1(ind.OSC[hv], 2)}`,
+    inst: `<tspan class="sl-f">外資 ${lots(ind.FI[hv])}</tspan>　<tspan class="sl-t">投信 ${lots(ind.IT[hv])}</tspan> 張`,
+    margin: `<tspan class="sl-k">融資餘額 ${ind.MB[hv] == null ? "—" : fmt(ind.MB[hv], 0)}</tspan> 張`,
+  }[sub];
   box.innerHTML = `<svg class="chips-svg stk-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="個股日 K 線圖">
-    ${grid}<line x1="${L}" x2="${W - R}" y1="${T + PH + GAP}" y2="${T + PH + GAP}" class="gl"/>
-    <g class="${STK.drawn ? "" : "reveal-x"}">${candles}${line(5)}${line(20)}${line(60)}</g>
-    <line class="xhair" x1="${X(hv)}" x2="${X(hv)}" y1="${T}" y2="${T + PH + GAP + VH}"/>
+    ${grid}<line x1="${L}" x2="${W - R}" y1="${S0}" y2="${S0}" class="gl"/>
+    ${vp}${exMarks}
+    <g class="${STK.drawn ? "" : "reveal-x"}">${candles}${line(5)}${line(20)}${line(60)}${subSvg}</g>
+    <line class="xhair" x1="${X(hv)}" x2="${X(hv)}" y1="${T}" y2="${S0 + SH}"/>
     <text x="${L}" y="12" class="stk-legend">${legend(hv)}</text>
     <text x="${L}" y="${T + 10}" class="stk-legend">${malegend(hv)}</text>
-    <text x="${W - R + 6}" y="${T + PH + GAP + 10}" class="ax">量</text>
+    ${subLegend ? `<text x="${L}" y="${S0 + 11}" class="stk-legend">${subLegend}</text>` : ""}
     ${xl}
-    <rect class="stk-hit" x="${L}" y="${T}" width="${W - L - R}" height="${PH + GAP + VH}"/>
+    <rect class="stk-hit" x="${L}" y="${T}" width="${W - L - R}" height="${PH + GAP + SH}"/>
   </svg>
-  <div class="faint chips-foot">${d.t[0]} 起共 ${n} 個交易日 · 原始成交價（未還原除權息）· 滾輪縮放、拖曳平移、雙擊還原</div>`;
+  <div class="faint chips-foot">${d.t[0]} 起共 ${n} 個交易日 · 原始成交價（未還原除權息，「息／權」標記為除權息日）${d.ct?.length ? ` · 法人、融資副圖從 ${md(d.ct[0])} 起` : ""} · 滾輪縮放、拖曳平移、雙擊還原</div>`;
   STK.drawn = true;
   const svg = $("svg", box), hit = $(".stk-hit", svg);
   const toIdx = (cx) => { const r = svg.getBoundingClientRect(); const x = ((cx - r.left) / r.width) * W; return Math.min(b - 1, Math.max(a, Math.floor(a + (x - L) / step))); };
@@ -3609,6 +3730,17 @@ function renderStkKline() {
   hit.addEventListener("pointercancel", () => { STK.drag = null; });
   hit.addEventListener("dblclick", () => { stkSetRange($("#stkRange button[aria-pressed='true']")?.dataset.v || "126"); renderStkKline(); });
 }
+$("#stkSub").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-v]");
+  if (!btn) return;
+  $$("#stkSub button").forEach((x) => x.setAttribute("aria-pressed", x === btn));
+  STK.sub = btn.dataset.v; renderStkKline();
+});
+$("#stkVP").addEventListener("click", () => {
+  STK.vp = !STK.vp;
+  $("#stkVP").setAttribute("aria-pressed", STK.vp);
+  renderStkKline();
+});
 // 拖曳平移：在 window 上監聽，K 線重畫時不會中斷
 addEventListener("pointermove", (e) => {
   if (!STK.drag) return;
@@ -3627,6 +3759,13 @@ $("#stkRange").addEventListener("click", (e) => {
 new ResizeObserver(() => { if (STK.data && currentPage() === "stock") renderStkKline(); }).observe($("#stkKlineBody"));
 
 // ---------- 行情重點 ----------
+function valCells(m) {
+  const v = state.valuation?.map.get(m.code);
+  if (!v || m.etf) return "";
+  const x = (val, unit, dg = 2) => (val == null ? '<span class="faint">—</span>' : `${fmt(val, dg)}${unit}`);
+  return `<div class="stk-ret stk-val"><span>估值 · 交易所 ${md(state.valuation.date)} 公布</span><div>
+    <i>本益比 <b>${x(v.pe, " 倍")}</b></i><i>殖利率 <b>${x(v.dy, "%")}</b></i><i>淨值比 <b>${x(v.pb, " 倍")}</b></i></div></div>`;
+}
 function renderStkInfo(m) {
   const d = STK.data, n = d ? d.t.length : 0;
   const ret = (k) => (n > k ? ((d.c[n - 1] - d.c[n - 1 - k]) / d.c[n - 1 - k]) * 100 : null);
@@ -3642,6 +3781,7 @@ function renderStkInfo(m) {
     ${n ? cell("今日開／高／低", `${fmt(d.o[n - 1])} / ${fmt(d.h[n - 1])} / ${fmt(d.l[n - 1])}`) : ""}
     ${cell("成交量", n ? `${fmt(d.v[n - 1], 0)} 張` : "—", v20 ? `20 日均量的 ${fmt(d.v[n - 1] / v20, 1)} 倍` : "")}
     ${cell(m.etf ? "ETF 成交值排名" : "成交值排名", `第 ${fmt(rank, 0)} 名`, `共 ${fmt(rankPool.length, 0)} 檔${m.etf ? " ETF" : ""}`)}
+    ${valCells(m)}
     ${ind ? cell(`所屬產業 · ${esc(ind.name)}`, `<span class="${dirOf(ind.pct)}">${pctTxt(ind.pct)}</span>`, `個股${m.pct > ind.pct ? "強於" : m.pct < ind.pct ? "弱於" : "持平於"}產業`) : ""}
     <div class="stk-ret"><span>區間漲跌</span><div>
       <i>5 日 <b>${rv(5)}</b></i><i>20 日 <b>${rv(20)}</b></i><i>60 日 <b>${rv(60)}</b></i><i>${n > 1 ? `${n} 日` : "全部"} <b>${n > 1 ? rv(n - 1) : "—"}</b></i>
@@ -4034,7 +4174,12 @@ function loadExdiv() {
     const next = new Map(); // 代號 → 資料日當天或之後最近一次
     const today = exToday();
     for (const x of items) if (x.d >= today && !next.has(x.code)) next.set(x.code, x);
-    state.exdiv = { items, next, generated_at: j?.generated_at };
+    const pastByCode = new Map();
+    for (const [d, code, kind, val] of j?.past || []) {
+      if (!pastByCode.has(code)) pastByCode.set(code, []);
+      pastByCode.get(code).push({ d, kind, val });
+    }
+    state.exdiv = { items, next, pastByCode, generated_at: j?.generated_at };
     return state.exdiv;
   });
   return exdivPromise;
@@ -4313,6 +4458,12 @@ const HELP = {
     "外環顏色是產業的成交值加權漲跌幅，紅漲綠跌",
     "點扇區可以看這個產業的成分股",
     "法人金額＝個股買賣超股數 × 收盤價（估算）"] },
+  stkKline: { t: "怎麼看個股 K 線？", rows: [
+    "紅 K＝收盤比開盤高、綠 K＝比開盤低；黃、紫、藍線是 5／20／60 日均線",
+    "「息／權」小標＝除權息日；這裡是原始價格，所以那天會有往下的缺口，不是真的大跌",
+    "下方副圖可切換：成交量、KD、MACD、RSI、法人買賣超（藍紫＝外資、青＝投信）、融資餘額",
+    "分價量：右側橫條＝這段期間在各價位累積的成交量，最長那條是最大量價位，常被當成支撐或壓力（現價下方偏青、上方偏橘）",
+    "滾輪縮放、拖曳平移、雙擊還原；滑過看每天的數字"] },
   instStreak: { t: "怎麼看籌碼條碼？", rows: [
     "每一列是一檔股票，右邊 20 根細條是近 20 個交易日",
     "紅條＝那天法人買超、綠條＝賣超，顏色越深張數越多",

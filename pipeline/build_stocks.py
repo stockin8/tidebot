@@ -2,7 +2,8 @@
 
 在發佈網站前執行（GitHub Actions 的「發佈網站」流程），產生的檔案只放進網站、不進版本庫。
 本機開發時也可以手動執行一次：python pipeline/build_stocks.py
-格式：{"t": [日期…], "o": [開…], "h": [高…], "l": [低…], "c": [收…], "v": [成交張數…]}
+格式：{"t": [日期…], "o": [開…], "h": [高…], "l": [低…], "c": [收…], "v": [成交張數…],
+       "ct": [有籌碼資料的日期…], "fi": [外資買賣超張數…], "it": [投信…], "mb": [融資餘額張數…]}
 """
 from __future__ import annotations
 
@@ -30,12 +31,29 @@ def main():
     if DST.exists():
         shutil.rmtree(DST)
     DST.mkdir(parents=True)
+    chips = load_chip_days()
     for code, s in series.items():
-        (DST / f"{code}.json").write_text(json.dumps(s, separators=(",", ":")), encoding="utf-8")
+        out = dict(s)
+        if chips:
+            out["ct"] = [d for d, _ in chips]
+            out["fi"] = [round(day["inst"][code][0] / 1000) if code in day.get("inst", {}) else None for _, day in chips]
+            out["it"] = [round(day["inst"][code][1] / 1000) if code in day.get("inst", {}) else None for _, day in chips]
+            out["mb"] = [day["margin"][code][0] if code in day.get("margin", {}) else None for _, day in chips]
+        (DST / f"{code}.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
     print(f"完成：{len(series)} 檔個股歷史，{len(files)} 個交易日（{files[0].stem} ～ {files[-1].stem}）")
     build_tech(series)
     build_flow(series)
     return 0
+
+
+def load_chip_days() -> list[tuple[str, dict]]:
+    """pipeline/chips/ 裡每天的法人與融資原始資料（保留幾天就有幾天）。"""
+    out = []
+    for p in sorted((ROOT / "pipeline" / "chips").glob("[0-9]" * 8 + ".json")):
+        day = json.loads(p.read_text(encoding="utf-8"))
+        if day.get("inst"):
+            out.append((f"{p.stem[:4]}-{p.stem[4:6]}-{p.stem[6:]}", day))
+    return out
 
 
 def rsi(closes: list[float], n: int = 14) -> float | None:

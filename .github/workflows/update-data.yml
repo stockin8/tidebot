@@ -99,6 +99,11 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python pipeline/fetch_indexes.py || echo "::warning::櫃買指數成分股這次沒有更新"
 
+      - name: 更新本益比與殖利率
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_valuation.py || echo "::warning::本益比資料這次沒有更新"
+
       - name: 更新休市日曆
         env:
           PYTHONIOENCODING: utf-8
