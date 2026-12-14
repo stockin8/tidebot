@@ -50,10 +50,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
           市場總覽
         </a>
-        <div class="nav-item disabled" aria-disabled="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><circle cx="17" cy="8" r="3"/><circle cx="18" cy="18" r="2"/></svg>
-          產業資金流<span class="badge-soon">即將推出</span>
-        </div>
+        <a class="nav-item" href="#/flow" data-nav="flow">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-1"/><path d="M2 13c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-1"/><path d="M2 18c2.5-2 5-2 7.5 0s5 2 7.5 0 3.5-1.5 5-1"/></svg>
+          產業資金流
+        </a>
       </div>
       <div class="nav-group">
         <div class="nav-label">籌碼</div>
@@ -270,6 +270,18 @@
         </div>
       </div>
       </section>
+      <section class="module" data-id="exdiv" aria-label="近期除權息">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title"><span class="dot" aria-hidden="true"></span>近期除權息</div>
+              <div class="card-sub" id="exdivSub">除權息日、現金股利與殖利率 · 點一列看個股</div>
+            </div>
+            <div class="seg" role="group" aria-label="類型" id="exdivSeg"><button data-v="all" aria-pressed="true">全部</button><button data-v="stock" aria-pressed="false">股票</button><button data-v="etf" aria-pressed="false">ETF</button></div>
+          </div>
+          <div class="card-body" id="exdivBody" style="padding-top:8px"><div class="skeleton" style="height:240px"></div></div>
+        </div>
+      </section>
       <section class="module" data-id="movers" aria-label="個股排行">
         <div class="card reveal" style="--d:420ms" aria-labelledby="moversTitle">
         <div class="card-head">
@@ -456,6 +468,55 @@
       </section>
 
       <!-- ========== 頁面：大戶持股（籌碼） ========== -->
+      <section class="page" data-page="flow" id="pageFlow" aria-labelledby="flowTitle" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">MARKET · 資金潮流</div>
+            <h1 class="page-h1" id="flowTitle">產業資金流</h1>
+            <div class="card-sub" id="flowSub">錢往哪個產業流、從哪裡退潮</div>
+          </div>
+        </div>
+        <div class="board" id="flowBoard">
+          <section class="module" data-id="flowStream" aria-label="資金潮流">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>資金潮流</div>
+                  <div class="card-sub" id="flowStreamSub">各產業每天的成交值，像潮水一樣一層層疊起來</div>
+                </div>
+                <div class="flow-ctrls">
+                  <div class="seg" role="group" aria-label="顯示方式" id="flowMode"><button data-v="value" aria-pressed="true">成交值</button><button data-v="share" aria-pressed="false">比重</button></div>
+                  <div class="seg" role="group" aria-label="期間" id="flowRange"><button data-v="20" aria-pressed="false">20 天</button><button data-v="60" aria-pressed="true">60 天</button></div>
+                </div>
+              </div>
+              <div class="card-body" id="flowStreamBody"><div class="skeleton" style="height:320px"></div></div>
+            </div>
+          </section>
+          <section class="module" data-id="flowShift" aria-label="漲潮・退潮">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>漲潮・退潮</div>
+                  <div class="card-sub">近 5 日成交比重，對照之前 20 日平均 · 點產業看成分股</div>
+                </div>
+              </div>
+              <div class="card-body" id="flowShiftBody"><div class="skeleton" style="height:300px"></div></div>
+            </div>
+          </section>
+          <section class="module" data-id="flowInst" aria-label="法人潮汐表">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>法人潮汐表</div>
+                  <div class="card-sub" id="flowInstSub">每格是一天的法人買賣超金額，紅＝買進、綠＝賣出</div>
+                </div>
+                <div class="seg" role="group" aria-label="法人" id="flowWho"><button data-v="all" aria-pressed="true">外資＋投信</button><button data-v="fi" aria-pressed="false">外資</button><button data-v="it" aria-pressed="false">投信</button></div>
+              </div>
+              <div class="card-body" id="flowInstBody"><div class="skeleton" style="height:300px"></div></div>
+            </div>
+          </section>
+        </div>
+      </section>
       <section class="page" data-page="holders" id="pageHolders" aria-labelledby="holdersTitle" hidden>
         <div class="page-head">
           <div>
@@ -668,6 +729,32 @@
         <div class="board" id="pfBoard">
         <section class="module" data-id="pfKpis" aria-label="持股總覽">
           <div class="pf-kpis" id="pfKpis"><div class="skeleton" style="height:130px; grid-column:1/-1"></div></div>
+        </section>
+        <section class="module" data-id="pfCalendar" aria-label="潮汐日曆">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title"><span class="dot" aria-hidden="true"></span>潮汐日曆</div>
+                <div class="card-sub" id="pfCalSub">每天持股的損益 · 右邊一欄是整週合計</div>
+              </div>
+              <div class="cal-nav"><button class="icon-btn sm" data-cal="-1" aria-label="上個月">‹</button><b id="pfCalMonth">—</b><button class="icon-btn sm" data-cal="1" aria-label="下個月">›</button></div>
+            </div>
+            <div class="card-body" id="pfCalBody"><div class="skeleton" style="height:260px"></div></div>
+          </div>
+        </section>
+        <section class="module" data-id="pfCurve" aria-label="資產與報酬">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title"><span class="dot" aria-hidden="true"></span>資產與報酬</div>
+                <div class="card-sub" id="pfCurveSub">報酬率已扣除每次買進的影響，可以直接跟大盤比</div>
+              </div>
+              <div class="seg" role="group" aria-label="圖表" id="pfCurveSeg">
+                <button data-v="ret" aria-pressed="true">報酬率 vs 大盤</button><button data-v="mv" aria-pressed="false">資產走勢</button><button data-v="pnl" aria-pressed="false">累計損益</button>
+              </div>
+            </div>
+            <div class="card-body" id="pfCurveBody"><div class="skeleton" style="height:260px"></div></div>
+          </div>
         </section>
         <section class="module" data-id="pfAlloc" aria-label="資產配置">
           <div class="card">
