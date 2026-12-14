@@ -103,10 +103,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></svg>
           版面設定
         </a>
-        <div class="nav-item disabled" aria-disabled="true">
+        <a class="nav-item" href="#/journal" data-nav="journal">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          交易日誌<span class="badge-soon">即將推出</span>
-        </div>
+          交易日誌
+        </a>
       </div>
     </nav>
 
@@ -719,6 +719,34 @@
       </section>
 
       <!-- ========== 頁面：我的持股 ========== -->
+      <section class="page" data-page="journal" id="pageJournal" aria-labelledby="jnTitle" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">JOURNAL · 交易日誌</div>
+            <h1 class="page-h1" id="jnTitle">交易日誌</h1>
+            <div class="card-sub">每一筆買賣的理由與心得，還有你自己的交易成績單 · 資料跟「我的持股」同一份，存在這台裝置</div>
+          </div>
+          <div class="page-actions"><button class="btn primary" data-pf-add>＋ 記一筆買進</button></div>
+        </div>
+        <div class="board" id="jnBoard">
+          <section class="module" data-id="jnKpis" aria-label="交易成績單">
+            <div class="card"><div class="card-head"><div><div class="card-title"><span class="dot" aria-hidden="true"></span>交易成績單</div>
+              <div class="card-sub">只算已經賣出的部分（先進先出）</div></div></div>
+              <div class="card-body" id="jnKpisBody"><div class="skeleton" style="height:90px"></div></div></div>
+          </section>
+          <section class="module" data-id="jnList" aria-label="買賣紀錄">
+            <div class="card"><div class="card-head"><div><div class="card-title"><span class="dot" aria-hidden="true"></span>買賣紀錄</div>
+              <div class="card-sub">點股票名稱管理持股、點筆圖示補寫理由與心得</div></div>
+              <div class="seg" role="group" aria-label="篩選" id="jnSide"><button data-v="all" aria-pressed="true">全部</button><button data-v="buy" aria-pressed="false">買進</button><button data-v="sell" aria-pressed="false">賣出</button><button data-v="note" aria-pressed="false">有寫心得</button></div></div>
+              <div class="card-body" id="jnListBody"><div class="skeleton" style="height:300px"></div></div></div>
+          </section>
+          <section class="module" data-id="jnReview" aria-label="潮汐復盤">
+            <div class="card"><div class="card-head"><div><div class="card-title"><span class="dot" aria-hidden="true"></span>潮汐復盤</div>
+              <div class="card-sub">哪種做法最適合你</div></div></div>
+              <div class="card-body" id="jnReviewBody"><div class="skeleton" style="height:300px"></div></div></div>
+          </section>
+        </div>
+      </section>
       <section class="page" data-page="portfolio" id="pagePortfolio" aria-labelledby="pfTitle" hidden>
         <div class="page-head">
           <div>
@@ -727,6 +755,7 @@
             <div class="card-sub" id="pfSub"></div>
           </div>
           <div class="page-actions">
+            <a class="btn ghost" href="#/journal">交易日誌</a>
             <button class="btn primary" data-pf-add>＋ 新增持股</button>
           </div>
         </div>

@@ -139,6 +139,7 @@ function renderAll() {
   if (chipsWaiting) { chipsWaiting = false; ensureChips(true); }
   if (holdersWaiting) { holdersWaiting = false; ensureHolders(true); }
   if (flowWaiting) { flowWaiting = false; ensureFlow(true); }
+  if (currentPage() === "journal") { renderJournal(); loadDividends().then(() => renderJournal()); }
   if (scrWaiting) { scrWaiting = false; ensureScreener(true); }
   if (stkWaiting) { stkWaiting = false; ensureStockPage(); }
   if (trackWaiting) { trackWaiting = false; ensureTrack(true); }
@@ -1250,6 +1251,9 @@ const MODULES = {
   flowShift:  { name: "漲潮・退潮",  span: 6, page: "flow", desc: "成交比重變大、變小最多的產業" },
   flowInst:   { name: "法人潮汐表",  span: 6, page: "flow", desc: "產業 × 20 天的法人買賣超金額" },
   movers:  { name: "個股排行",       span: 12, page: "overview", desc: "成交值、漲跌幅、法人買賣超排行" },
+  jnKpis:   { name: "交易成績單",   span: 12, page: "journal", desc: "已實現損益、勝率、盈虧比、平均持有天數" },
+  jnList:   { name: "買賣紀錄",     span: 7, page: "journal", desc: "每一筆買進、賣出，加上理由與心得" },
+  jnReview: { name: "潮汐復盤",     span: 5, page: "journal", desc: "照計畫 vs 計畫外、各策略標籤、各賣出原因的成績" },
   pfKpis:  { name: "持股總覽",       span: 12, page: "portfolio", desc: "市值、未實現與今日損益、最大持股" },
   pfCalendar: { name: "潮汐日曆",   span: 6, page: "portfolio", desc: "每天、每週、每月的持股損益" },
   pfCurve:    { name: "資產與報酬", span: 6, page: "portfolio", desc: "資產走勢、累計損益、報酬率對照加權指數" },
@@ -1291,6 +1295,7 @@ const BOARDS = {
   margin:    { key: "ts-layout-margin", el: "#marginBoard" },
   holders:   { key: "ts-layout-holders", el: "#holdersBoard" },
   flow:      { key: "ts-layout-flow", el: "#flowBoard" },
+  journal:   { key: "ts-layout-journal", el: "#jnBoard" },
   screener:  { key: "ts-layout-screener", el: "#screenerBoard" },
   stock:     { key: "ts-layout-stock", el: "#stockBoard" },
 };
@@ -2094,10 +2099,41 @@ const fmtShares = (n) => (n % 1000 === 0 ? `${fmt(n / 1000, 0)} 張` : n >= 1000
 const money = (v, d = 0) => `${v < 0 ? "−" : ""}${fmt(Math.abs(v), d)}`;
 const PF_PALETTE = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b"]; // 產業配置用的分類色（固定順序）
 
+// ---------- 買賣帳本：先進先出（FIFO）把賣出扣掉最早的買進 ----------
+// 同一天先算買進、再算賣出；賣出超過持有時，多出來的部分記在 short（表單會擋，正常不會發生）
+function pfLedger(h) {
+  const buys = (h.lots || []).map((l) => ({ ...l, left: l.shares }));
+  const ev = [...buys.map((b) => ({ t: b.date || "0000-00-00", k: 0, b })), ...(h.sells || []).map((s) => ({ t: s.date, k: 1, s }))]
+    .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : a.k - b.k));
+  const queue = [], closed = [], sellSum = new Map();
+  let short = 0;
+  for (const e of ev) {
+    if (e.k === 0) { queue.push(e.b); continue; }
+    let need = e.s.shares, pnl = 0, cost = 0, dayShares = 0;
+    while (need > 0 && queue.length) {
+      const b = queue[0], q = Math.min(need, b.left);
+      const days = b.date && e.s.date ? Math.max(0, Math.round((new Date(e.s.date) - new Date(b.date)) / 864e5)) : null;
+      closed.push({ code: h.code, sellId: e.s.id, buyId: b.id, buyDate: b.date, sellDate: e.s.date, buyPrice: b.price, sellPrice: e.s.price, shares: q, pnl: (e.s.price - b.price) * q, days });
+      pnl += (e.s.price - b.price) * q; cost += b.price * q; if (days != null) dayShares += days * q;
+      b.left -= q; need -= q;
+      if (b.left === 0) queue.shift();
+    }
+    short += need;
+    const matched = e.s.shares - need;
+    sellSum.set(e.s.id, { pnl, cost, pct: cost ? (pnl / cost) * 100 : null, days: matched ? dayShares / matched : null });
+  }
+  const open = buys.filter((b) => b.left > 0).map((b) => ({ ...b, origShares: b.shares, shares: b.left }));
+  return { open, closed, sellSum, short, realized: closed.reduce((a, c) => a + c.pnl, 0) };
+}
+const heldShares = (h) => pfLedger(h).open.reduce((a, l) => a + l.shares, 0);
+// 某一天開盤前持有的股數（除權息日用：前一天收盤還持有才領得到）
+const heldBefore = (h, d) => (h.lots || []).reduce((a, l) => a + (l.date && l.date < d ? l.shares : 0), 0) - (h.sells || []).reduce((a, s) => a + (s.date < d ? s.shares : 0), 0);
+
 function position(h) {
   const s = stockOf(h.code);
-  const shares = h.lots.reduce((a, l) => a + l.shares, 0);
-  const cost = h.lots.reduce((a, l) => a + l.price * l.shares, 0);
+  const ledger = pfLedger(h);
+  const shares = ledger.open.reduce((a, l) => a + l.shares, 0);
+  const cost = ledger.open.reduce((a, l) => a + l.price * l.shares, 0);
   const close = s?.close ?? null;
   const mv = close != null ? close * shares : null;
   // 今日漲跌：優先用官方漲跌價差（精確），舊資料才用漲跌幅回推
@@ -2106,7 +2142,7 @@ function position(h) {
     code: h.code, name: s?.name ?? h.name ?? h.code, ind: s?.ind ?? "—", s, shares, cost,
     avg: shares ? cost / shares : 0, close, mv,
     pnl: mv != null ? mv - cost : null, pnlPct: mv != null && cost ? ((mv - cost) / cost) * 100 : null,
-    day: chg != null ? chg * shares : null, pct: s?.pct ?? null, lots: h.lots,
+    day: chg != null ? chg * shares : null, pct: s?.pct ?? null, lots: ledger.open, ledger, h,
     div: state.dividends && state.market ? dividendsOf(h) : null,
   };
 }
@@ -2160,13 +2196,15 @@ function renderPortfolio() {
     $("#pfAllocBody").innerHTML = none; $("#pfNotesBody").innerHTML = none; $("#pfTableBody").innerHTML = none;
     $("#pfKpis").innerHTML = `<div class="card pf-empty">
       <div class="watch-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--brand)"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg></div>
-      <h2>還沒有持股紀錄</h2>
-      <p class="faint">新增你買進的股票、價格與股數。之後 TideBot 會每天用最新收盤價，幫你算出均價、市值、損益與產業配置。</p>
+      <h2>${portfolio.length ? "目前沒有持股" : "還沒有持股紀錄"}</h2>
+      <p class="faint">${portfolio.length ? `之前的持股都已經賣出了，買賣紀錄和已實現損益在 <a class="linkish" href="#/journal">交易日誌</a>。` : "新增你買進的股票、價格與股數。之後 TideBot 會每天用最新收盤價，幫你算出均價、市值、損益與產業配置。"}</p>
       <button class="btn primary" data-pf-add>＋ 新增第一筆持股</button>
     </div>`;
     renderPfHistory();
     return;
   }
+  const realizedAll = portfolio.reduce((a, h) => a + ((h.sells || []).length ? pfLedger(h).realized : 0), 0);
+  const anySell = portfolio.some((h) => (h.sells || []).length);
   const live = pos.filter((p) => p.mv != null);
   const divTotal = pos.reduce((a, p) => a + (p.div?.got || 0), 0);
   const cost = pos.reduce((a, p) => a + p.cost, 0);
@@ -2201,6 +2239,7 @@ function renderPortfolio() {
     const d = disposalOf(p.code);
     if (d) notes.push({ tone: "warn", tag: "處置", text: `<b>${esc(p.name)}</b> ${d.active ? `處置中，到 ${md(d.e)}` : `${md(d.s)} 起處置`}：約每 2 分鐘撮合一次，買賣要先收足款券` });
     else if (noticeOf(p.code)) notes.push({ tone: "warn", tag: "注意", text: `<b>${esc(p.name)}</b> 今天被列為注意股，連續被列注意可能進入處置` });
+    for (const b of bonusReminders(p.h)) notes.push({ tone: "warn", tag: "配股", text: `<b>${esc(p.name)}</b> ${md(b.d)} 除權，應配 <b>${fmt(b.shares, 0)} 股</b> <button class="linkish" data-bonus-add="${esc(p.code)}|${b.d}|${b.shares}">補登</button>・<button class="linkish" data-bonus-skip="${esc(p.code)}|${b.d}">已處理</button>` });
     if (p.div?.next) notes.push({ tone: "up", tag: "股利", text: `<b>${esc(p.name)}</b> ${md(p.div.next.d)} 除息，預計可領 <b>${money(p.div.next.amt)}</b> 元（每股 ${fmt(p.div.next.cash, p.div.next.cash < 1 ? 3 : 2)} 元）` });
   });
   if (inds[0] && mv && inds[0][1] / mv >= 0.6) notes.push({ tone: "warn", tag: "集中度", text: `持股有 <b>${fmt((inds[0][1] / mv) * 100, 1)}%</b> 集中在「${esc(inds[0][0])}」` });
@@ -2217,7 +2256,8 @@ function renderPortfolio() {
       ${card(1, `<div class="stat-label">${icon("otc")}未實現損益</div>
         <div class="stat-value ${dirOf(pnl)}">${arrow(pnl)} ${money(pnl)}<small>元</small></div>
         <div class="stat-delta ${dirOf(pnl)}"><span class="pill ${dirOf(pnl)}">${signed(pnlPct)}%</span></div>
-        <div class="stat-foot"><span>獲利 <b class="up">${winN}</b> 檔</span><span>虧損 <b class="down">${loseN}</b> 檔</span></div>`)}
+        <div class="stat-foot"><span>獲利 <b class="up">${winN}</b> 檔</span><span>虧損 <b class="down">${loseN}</b> 檔</span></div>
+        ${anySell ? `<div class="stat-foot"><span>已實現 <b class="${dirOf(realizedAll)}">${money(realizedAll)}</b></span><a class="linkish" href="#/journal">交易日誌 →</a></div>` : ""}`)}
       ${card(2, `<div class="stat-label">${icon("breadth")}今日損益</div>
         <div class="stat-value ${dirOf(day)}">${arrow(day)} ${money(day)}<small>元</small></div>
         <div class="stat-delta ${dirOf(day)}"><span class="pill ${dirOf(day)}">${signed(dayPct)}%</span></div>
@@ -2248,25 +2288,25 @@ function renderPortfolio() {
           <thead><tr>${pfTh("name", "股票", "left")}${pfTh("shares", "股數")}${pfTh("avg", "均價")}${pfTh("close", "現價")}${pfTh("day", "今日")}${pfTh("mv", "市值")}${pfTh("cost", "成本", "pc-cost")}${pfTh("pnl", "未實現損益")}${pfTh("pnlPct", "報酬率")}${pfTh("div", "現金股利", "pc-div")}${pfTh("mv", "占比", "pc-w", true)}${pfTh("fi", "外資（億）", "pc-inst")}${pfTh("it", "投信（億）", "pc-inst")}<th></th></tr></thead>
           <tbody>${pfSorted(pos).map((p) => `<tr data-pf-row="${esc(p.code)}" tabindex="0" title="點一下查看 ${esc(p.name)} 個股資訊">
             <td class="left"><span class="stock-name">${esc(p.name)}</span>${p.s?.limit === 1 ? '<span class="limit-tag up">漲停</span>' : p.s?.limit === -1 ? '<span class="limit-tag down">跌停</span>' : ""}${alertBadges(p.code, true)}<div class="code">${esc(p.code)} · ${esc(p.ind)}${p.lots.length > 1 ? ` · ${p.lots.length} 筆` : ""}</div></td>
-            <td>${fmtShares(p.shares)}</td>
-            <td>${fmt(p.avg, 2)}</td>
-            <td>${p.close != null ? fmt(p.close) : '<span class="faint">今日無交易</span>'}</td>
-            <td>${p.pct != null ? `<span class="chg-pill ${dirOf(p.pct)}">${arrow(p.pct)} ${signed(p.pct)}%</span><div class="code ${dirOf(p.day ?? 0)}">${p.day != null ? money(p.day) : ""}</div>` : "—"}</td>
-            <td>${p.mv != null ? money(p.mv) : "—"}</td>
-            <td class="pc-cost">${money(p.cost)}</td>
-            <td class="${dirOf(p.pnl ?? 0)}">${p.pnl != null ? `${arrow(p.pnl)} ${money(p.pnl)}` : "—"}</td>
-            <td>${p.pnlPct != null ? `<span class="chg-pill ${dirOf(p.pnlPct)}">${signed(p.pnlPct)}%</span>` : "—"}</td>
-            <td class="pc-div">${divCell(p)}</td>
+            <td data-label="股數">${fmtShares(p.shares)}</td>
+            <td data-label="均價">${fmt(p.avg, 2)}</td>
+            <td data-label="現價">${p.close != null ? fmt(p.close) : '<span class="faint">今日無交易</span>'}</td>
+            <td data-label="今日">${p.pct != null ? `<span class="chg-pill ${dirOf(p.pct)}">${arrow(p.pct)} ${signed(p.pct)}%</span><div class="code ${dirOf(p.day ?? 0)}">${p.day != null ? money(p.day) : ""}</div>` : "—"}</td>
+            <td data-label="市值">${p.mv != null ? money(p.mv) : "—"}</td>
+            <td class="pc-cost" data-label="成本">${money(p.cost)}</td>
+            <td class="${dirOf(p.pnl ?? 0)}" data-label="未實現損益">${p.pnl != null ? `${arrow(p.pnl)} ${money(p.pnl)}` : "—"}</td>
+            <td data-label="報酬率">${p.pnlPct != null ? `<span class="chg-pill ${dirOf(p.pnlPct)}">${signed(p.pnlPct)}%</span>` : "—"}</td>
+            <td class="pc-div" data-label="現金股利">${divCell(p)}</td>
             <td class="pc-w"><div class="val-cell">${fmt(w(p), 1)}%<div class="val-bar"><i style="width:${w(p)}%"></i></div></div></td>
             <td class="pc-inst ${dirOf(p.s?.fi ?? 0)}">${p.s ? signed(p.s.fi, 2) : "—"}</td>
             <td class="pc-inst ${dirOf(p.s?.it ?? 0)}">${p.s ? signed(p.s.it, 2) : "—"}</td>
             <td class="pf-act"><button class="icon-btn sm" data-pf-edit="${esc(p.code)}" title="管理這檔持股" aria-label="管理 ${esc(p.name)} 持股">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button></td>
           </tr>`).join("")}</tbody>
-          <tfoot><tr><td class="left"><b>合計</b></td><td></td><td></td><td></td>
-            <td class="${dirOf(day)}">${money(day)}</td><td><b>${money(mv)}</b></td><td class="pc-cost">${money(cost)}</td>
-            <td class="${dirOf(pnl)}"><b>${arrow(pnl)} ${money(pnl)}</b></td><td><span class="chg-pill ${dirOf(pnlPct)}">${signed(pnlPct)}%</span></td>
-            <td class="pc-div">${divTotal ? `<b class="div-amt">${money(divTotal)}</b>` : ""}</td>
+          <tfoot><tr><td class="left"><b>合計</b></td><td class="pf-m-hide"></td><td class="pf-m-hide"></td><td class="pf-m-hide"></td>
+            <td class="${dirOf(day)}" data-label="今日">${money(day)}</td><td data-label="市值"><b>${money(mv)}</b></td><td class="pc-cost" data-label="成本">${money(cost)}</td>
+            <td class="${dirOf(pnl)}" data-label="未實現損益"><b>${arrow(pnl)} ${money(pnl)}</b></td><td data-label="報酬率"><span class="chg-pill ${dirOf(pnlPct)}">${signed(pnlPct)}%</span></td>
+            <td class="pc-div" data-label="現金股利">${divTotal ? `<b class="div-amt">${money(divTotal)}</b>` : ""}</td>
             <td class="pc-w">100%</td><td class="pc-inst"></td><td class="pc-inst"></td><td></td></tr></tfoot>
         </table></div>
 `;
@@ -2297,7 +2337,7 @@ $("#content").addEventListener("keydown", (e) => {
 // ==========================================================================
 // 頁面切換（#/ ＝ 市場總覽、#/portfolio ＝ 我的持股）
 // ==========================================================================
-const PAGES = { overview: "市場總覽", flow: "產業資金流", inst: "法人動向", margin: "融資融券", holders: "大戶持股", screener: "規則選股", stock: "個股", portfolio: "我的持股", space: "我的空間" };
+const PAGES = { overview: "市場總覽", flow: "產業資金流", journal: "交易日誌", inst: "法人動向", margin: "融資融券", holders: "大戶持股", screener: "規則選股", stock: "個股", portfolio: "我的持股", space: "我的空間" };
 const currentPage = () => { const h = location.hash.replace(/^#\//, ""); return /^stock\/[0-9A-Za-z]+/.test(h) ? "stock" : PAGES[h] ? h : "overview"; };
 function route() {
   const pg = currentPage();
@@ -2316,6 +2356,7 @@ function route() {
   ensureChips();
   ensureHolders();
   ensureFlow();
+  if (pg === "journal") { renderJournal(); loadDividends().then(() => renderJournal()); }
   ensureScreener();
   ensureStockPage();
   ensureTrack();
@@ -2381,6 +2422,15 @@ function openLotForm({ code = null, lotId = null } = {}) {
           <input id="pfNote" type="text" maxlength="60" value="${esc(lot?.note || "")}" placeholder="例：長期存股">
         </div>
       </div>
+      <details class="jn-fields" ${lot?.reason || lot?.tags?.length || lot?.stop || lot?.target ? "open" : ""}>
+        <summary>交易日誌（選填）· 為什麼買、打算怎麼出場</summary>
+        <div class="field"><label>策略標籤（可複選）</label>${chipPick("tags", JN_TAGS, lot?.tags || [], true)}</div>
+        <div class="field"><label for="pfReason">買進理由</label><textarea id="pfReason" maxlength="200" rows="2" placeholder="例：外資連買三天、站上月線">${esc(lot?.reason || "")}</textarea></div>
+        <div class="field-row">
+          <div class="field"><label for="pfStop">停損價</label><input id="pfStop" type="number" inputmode="decimal" min="0" step="0.01" value="${lot?.stop ?? ""}" placeholder="選填"></div>
+          <div class="field"><label for="pfTarget">目標價</label><input id="pfTarget" type="number" inputmode="decimal" min="0" step="0.01" value="${lot?.target ?? ""}" placeholder="選填"></div>
+        </div>
+      </details>
       <div class="pf-preview" id="pfPreview" aria-live="polite"></div>
       <div class="field-error" id="pfError" role="alert"></div>
       <div class="pf-form-actions">
@@ -2439,17 +2489,23 @@ function openLotForm({ code = null, lotId = null } = {}) {
     const err = (m, el) => { $("#pfError").textContent = m; el?.focus(); };
     if (!picked) return err("請從清單選擇一檔股票", input);
     const p = +price.value, sh = sharesOf();
-    if (!(p > 0)) return err("請輸入大於 0 的買進價格", price);
+    if (!(p > 0) && !lot?.bonus) return err("請輸入大於 0 的買進價格", price);
     if (!(sh > 0)) return err("請輸入數量（至少 1 股）", qty);
     if (unitOf() === "share" && !Number.isInteger(+qty.value)) return err("股數請輸入整數", qty);
-    const data = { price: +p.toFixed(2), shares: sh, date: $("#pfDate").value || todayISO(), note: $("#pfNote").value.trim() };
+    const num2 = (el) => (+el.value > 0 ? +(+el.value).toFixed(2) : null);
+    const data = { price: +p.toFixed(2), shares: sh, date: $("#pfDate").value || todayISO(), note: $("#pfNote").value.trim(),
+      tags: chipValue($("#pfForm"), "tags"), reason: $("#pfReason").value.trim(), stop: num2($("#pfStop")), target: num2($("#pfTarget")) };
+    if (lot) { // 改了日期或股數後，原本的賣出要還對得起來
+      const test = { ...hh, lots: hh.lots.map((l) => (l.id === lot.id ? { ...l, ...data } : l)) };
+      if (pfLedger(test).short) return err("改完之後，之前的賣出股數會超過持有，請先調整賣出紀錄", qty);
+    }
     let hh = portfolio.find((x) => x.code === picked.code);
     if (lot) Object.assign(lot, data);
     else {
       if (!hh) { hh = { code: picked.code, name: picked.name, lots: [] }; portfolio.push(hh); }
       hh.lots.push({ id: pfId(), ...data });
     }
-    savePf(); renderPortfolio(); refreshPfBadges();
+    savePf(); renderPortfolio(); refreshPfBadges(); renderJournal();
     toast(lot ? `已更新 <b>${esc(picked.name)}</b> 的買進紀錄` : `已加入持股：<b>${esc(picked.name)}</b> ${fmtShares(sh)} @ ${fmt(p, 2)}`);
     openHolding(picked.code);
   });
@@ -2459,57 +2515,225 @@ function openLotForm({ code = null, lotId = null } = {}) {
   preview();
 }
 
-// ---------- 單一持股管理（買進紀錄列表） ----------
+// ---------- 交易日誌的選項 ----------
+const JN_TAGS = ["籌碼", "技術", "基本面", "題材消息", "存股", "跟單", "其他"];
+const JN_EXITS = ["達到目標", "觸發停損", "看法改變", "換股操作", "需要資金", "其他"];
+const chipPick = (name, list, chosen, multi) => `<div class="jn-chips" data-chips="${name}" data-multi="${multi ? 1 : 0}">${list.map((x) => `<button type="button" class="jn-chip" aria-pressed="${(Array.isArray(chosen) ? chosen.includes(x) : chosen === x) ? "true" : "false"}">${esc(x)}</button>`).join("")}</div>`;
+const chipValue = (root, name) => { const on = $$(`[data-chips="${name}"] .jn-chip[aria-pressed="true"]`, root).map((b) => b.textContent); return $(`[data-chips="${name}"]`, root)?.dataset.multi === "1" ? on : on[0] || ""; };
+document.addEventListener("click", (e) => {
+  const c = e.target instanceof Element && e.target.closest(".jn-chip");
+  if (!c) return;
+  const box = c.parentElement, on = c.getAttribute("aria-pressed") !== "true";
+  if (box.dataset.multi !== "1") $$(".jn-chip", box).forEach((x) => x.setAttribute("aria-pressed", "false"));
+  c.setAttribute("aria-pressed", on ? "true" : "false");
+});
+
+// ---------- 單一持股管理（買進、賣出紀錄） ----------
 function openHolding(code) {
   setDrawerSize("normal");
   const h = portfolio.find((x) => x.code === code);
   if (!h || !h.lots.length) { closeDrawer(); return; }
-  const p = position(h);
+  const p = position(h), lg = p.ledger;
   $("#drawerKicker").textContent = `我的持股 · ${p.code} · ${p.ind}`;
   $("#drawerTitle").textContent = p.name;
   $("#drawerActions").innerHTML = `<button class="btn ghost sm" id="pfToStock">個股資訊</button>`;
   $("#drawerStats").innerHTML = `
-    <div><span>持有</span><b>${fmtShares(p.shares)}</b></div>
-    <div><span>均價／現價</span><b>${fmt(p.avg, 2)} / ${p.close != null ? fmt(p.close) : "—"}</b></div>
-    <div><span>未實現損益</span><b class="${dirOf(p.pnl ?? 0)}">${p.pnl != null ? `${money(p.pnl)}（${signed(p.pnlPct)}%）` : "—"}</b></div>`;
+    <div><span>持有</span><b>${p.shares ? fmtShares(p.shares) : "已全部賣出"}</b></div>
+    <div><span>均價／現價</span><b>${p.shares ? fmt(p.avg, 2) : "—"} / ${p.close != null ? fmt(p.close) : "—"}</b></div>
+    <div><span>未實現／已實現</span><b><span class="${dirOf(p.pnl ?? 0)}">${p.shares && p.pnl != null ? money(p.pnl) : "—"}</span> / <span class="${dirOf(lg.realized)}">${(h.sells || []).length ? money(lg.realized) : "—"}</span></b></div>`;
   const lots = [...h.lots].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const leftOf = new Map(lg.open.map((l) => [l.id, l.shares]));
+  const sells = [...(h.sells || [])].sort((a, b) => (a.date < b.date ? 1 : -1));
+  const icons = (kind, id) => `<button class="icon-btn sm" data-${kind}-edit="${id}" title="編輯這筆" aria-label="編輯這筆"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+    <button class="icon-btn sm danger" data-${kind}-del="${id}" title="刪除這筆" aria-label="刪除這筆"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>`;
+  const bonus = bonusReminders(h);
   $("#drawerBody").innerHTML = `
     <div class="pf-lots">
+      ${bonus.map((b) => `<div class="jn-bonus"><span>📦 ${md(b.d)} 除權，每千股配 ${fmt(b.per, 2)} 股。你當時持有 ${fmt(b.held, 0)} 股，應配 <b>${fmt(b.shares, 0)} 股</b>。</span>
+        <span><button class="btn primary sm" data-bonus-add="${esc(h.code)}|${b.d}|${b.shares}">補登配股</button> <button class="btn ghost sm" data-bonus-skip="${esc(h.code)}|${b.d}">已處理</button></span></div>`).join("")}
       <div class="eyebrow" style="margin-bottom:10px">買進紀錄 · ${lots.length} 筆</div>
       ${lots.map((l) => {
-        const pnl = p.close != null ? (p.close - l.price) * l.shares : null;
+        const left = leftOf.get(l.id) ?? 0, pnl = p.close != null ? (p.close - l.price) * left : null;
         return `<div class="pf-lot">
           <div class="pf-lot-main">
-            <b>${fmt(l.price, 2)} 元 × ${fmtShares(l.shares)}</b>
+            <b>${l.bonus ? "配股" : `${fmt(l.price, 2)} 元`} × ${fmtShares(l.shares)}${left < l.shares ? `<span class="jn-left">${left ? `剩 ${fmtShares(left)}` : "已賣完"}</span>` : ""}</b>
             <span class="faint mono">${esc(l.date)}${l.note ? ` · ${esc(l.note)}` : ""}</span>
+            ${jnBuyLine(l)}
           </div>
-          <div class="pf-lot-pnl ${dirOf(pnl ?? 0)}">${pnl != null ? `${arrow(pnl)} ${money(pnl)}<small>${signed(((p.close - l.price) / l.price) * 100)}%</small>` : "—"}</div>
-          <button class="icon-btn sm" data-lot-edit="${l.id}" title="編輯這筆" aria-label="編輯這筆買進紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-          <button class="icon-btn sm danger" data-lot-del="${l.id}" title="刪除這筆" aria-label="刪除這筆買進紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+          <div class="pf-lot-pnl ${dirOf(pnl ?? 0)}">${left && pnl != null ? `${arrow(pnl)} ${money(pnl)}${l.price ? `<small>${signed(((p.close - l.price) / l.price) * 100)}%</small>` : ""}` : ""}</div>
+          ${icons("lot", l.id)}
         </div>`;
       }).join("")}
+      ${sells.length ? `<div class="eyebrow" style="margin:18px 0 10px">賣出紀錄 · ${sells.length} 筆 · 先進先出計算</div>
+      ${sells.map((s) => {
+        const r = lg.sellSum.get(s.id) || {};
+        return `<div class="pf-lot sell">
+          <div class="pf-lot-main">
+            <b>${fmt(s.price, 2)} 元 × ${fmtShares(s.shares)}</b>
+            <span class="faint mono">${esc(s.date)}${r.days != null ? ` · 平均持有 ${fmt(r.days, 0)} 天` : ""}${s.note ? ` · ${esc(s.note)}` : ""}</span>
+            ${jnSellLine(s)}
+          </div>
+          <div class="pf-lot-pnl ${dirOf(r.pnl ?? 0)}">${r.pnl != null ? `${arrow(r.pnl)} ${money(r.pnl)}${r.pct != null ? `<small>${signed(r.pct)}%</small>` : ""}` : ""}</div>
+          ${icons("sell", s.id)}
+        </div>`;
+      }).join("")}` : ""}
       <div class="pf-form-actions" style="margin-top:14px">
         <button class="btn ghost danger-text" id="pfDelAll">刪除整檔持股</button>
         <span style="flex:1"></span>
+        ${p.shares ? `<button class="btn ghost" id="pfSell">賣出</button>` : ""}
         <button class="btn primary" id="pfAddLot">＋ 再買進一筆</button>
       </div>
-      <p class="faint" style="font-size:12.5px; margin-top:14px; line-height:1.7">均價＝各筆買進金額加總 ÷ 總股數。損益依最新收盤價計算，尚未扣除手續費與證交稅。</p>
+      <p class="faint" style="font-size:12.5px; margin-top:14px; line-height:1.7">均價＝還持有的各筆買進金額 ÷ 股數。賣出依「先進先出」扣掉最早買進的那幾筆，算出已實現損益。損益依最新收盤價，未扣手續費與證交稅。</p>
     </div>`;
   $("#pfToStock").addEventListener("click", () => openStock(code));
   $("#pfAddLot").addEventListener("click", () => openLotForm({ code }));
+  $("#pfSell")?.addEventListener("click", () => openSellForm({ code }));
   $$("[data-lot-edit]").forEach((b) => b.addEventListener("click", () => openLotForm({ code, lotId: b.dataset.lotEdit })));
   $$("[data-lot-del]").forEach((b) => b.addEventListener("click", () => deleteLot(code, b.dataset.lotDel)));
+  $$("[data-sell-edit]").forEach((b) => b.addEventListener("click", () => openSellForm({ code, sellId: b.dataset.sellEdit })));
+  $$("[data-sell-del]").forEach((b) => b.addEventListener("click", () => deleteSell(code, b.dataset.sellDel)));
   $("#pfDelAll").addEventListener("click", () => deleteHolding(code));
   if (!$("#drawer").classList.contains("open")) openDrawer();
 }
+const jnBuyLine = (l) => {
+  const bits = [];
+  if (l.tags?.length) bits.push(l.tags.map((t) => `<span class="jn-tag">${esc(t)}</span>`).join(""));
+  if (l.stop || l.target) bits.push(`<span class="faint">${l.stop ? `停損 ${fmt(l.stop, 2)}` : ""}${l.stop && l.target ? "・" : ""}${l.target ? `目標 ${fmt(l.target, 2)}` : ""}</span>`);
+  if (l.reason) bits.push(`<span class="jn-reason">「${esc(l.reason)}」</span>`);
+  return bits.length ? `<span class="jn-line">${bits.join(" ")}</span>` : "";
+};
+const jnSellLine = (s) => {
+  const bits = [];
+  if (s.exit) bits.push(`<span class="jn-tag exit">${esc(s.exit)}</span>`);
+  if (s.plan) bits.push(`<span class="jn-plan ${s.plan === "是" ? "yes" : "no"}">${s.plan === "是" ? "✓ 照計畫" : "✗ 計畫外"}</span>`);
+  if (s.lesson) bits.push(`<span class="jn-reason">「${esc(s.lesson)}」</span>`);
+  return bits.length ? `<span class="jn-line">${bits.join(" ")}</span>` : "";
+};
+
+// ---------- 賣出表單 ----------
+function openSellForm({ code, sellId = null }) {
+  setDrawerSize("normal");
+  const h = portfolio.find((x) => x.code === code);
+  if (!h) return;
+  const sell = sellId ? (h.sells || []).find((s) => s.id === sellId) : null;
+  const s0 = stockOf(code);
+  const avail = heldShares(h) + (sell ? sell.shares : 0);
+  $("#drawerKicker").textContent = `我的持股 · ${code}`;
+  $("#drawerTitle").textContent = sell ? "編輯賣出紀錄" : `賣出 ${s0?.name || code}`;
+  $("#drawerActions").innerHTML = ""; $("#drawerStats").innerHTML = "";
+  const unit = sell && sell.shares % 1000 !== 0 ? "share" : avail % 1000 === 0 ? "lot" : "share";
+  $("#drawerBody").innerHTML = `
+    <form class="pf-form" id="sellForm" novalidate autocomplete="off">
+      <div class="field-hint">目前可賣 <b>${fmtShares(avail)}</b>${s0 ? `　今日收盤 <b>${fmt(s0.close)}</b>` : ""}</div>
+      <div class="field-row">
+        <div class="field"><label for="sfPrice">賣出價格（元）</label>
+          <input id="sfPrice" type="number" inputmode="decimal" min="0" step="0.01" value="${sell ? sell.price : s0?.close ?? ""}"></div>
+        <div class="field"><label for="sfQty">數量</label>
+          <div class="qty"><input id="sfQty" type="number" inputmode="numeric" min="1" step="1" value="${sell ? (unit === "lot" ? sell.shares / 1000 : sell.shares) : ""}" placeholder="例：1">
+            <div class="seg" role="group" aria-label="數量單位" id="sfUnit"><button type="button" data-unit="lot" aria-pressed="${unit === "lot"}">張</button><button type="button" data-unit="share" aria-pressed="${unit === "share"}">股</button></div>
+          </div>
+          <button type="button" class="linkish" id="sfAll" style="margin-top:6px">全部賣出</button></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="sfDate">賣出日期</label><input id="sfDate" type="date" value="${sell?.date || todayISO()}" max="${todayISO()}"></div>
+        <div class="field"><label for="sfNote">備註（選填）</label><input id="sfNote" type="text" maxlength="60" value="${esc(sell?.note || "")}"></div>
+      </div>
+      <details class="jn-fields" ${sell?.exit || sell?.plan || sell?.lesson ? "open" : ""}>
+        <summary>交易日誌（選填）· 為什麼賣、有沒有照計畫</summary>
+        <div class="field"><label>賣出原因</label>${chipPick("exit", JN_EXITS, sell?.exit || "", false)}</div>
+        <div class="field"><label>這次有照計畫嗎？</label>${chipPick("plan", ["是", "否"], sell?.plan || "", false)}</div>
+        <div class="field"><label for="sfLesson">心得</label><textarea id="sfLesson" maxlength="200" rows="2" placeholder="例：太早賣、下次等跌破月線再走">${esc(sell?.lesson || "")}</textarea></div>
+      </details>
+      <div class="pf-preview" id="sfPreview" aria-live="polite"></div>
+      <div class="field-error" id="sfError" role="alert"></div>
+      <div class="pf-form-actions"><button type="button" class="btn ghost" id="sfBack">返回</button><span style="flex:1"></span>
+        <button type="submit" class="btn primary">${sell ? "儲存修改" : "確認賣出"}</button></div>
+    </form>`;
+  const price = $("#sfPrice"), qty = $("#sfQty");
+  const unitOf = () => $("#sfUnit [aria-pressed='true']").dataset.unit;
+  const sharesOf = () => Math.round((+qty.value || 0) * (unitOf() === "lot" ? 1000 : 1));
+  const draft = () => {
+    const data = { id: sell?.id || "draft", price: +price.value, shares: sharesOf(), date: $("#sfDate").value || todayISO() };
+    return { ...h, sells: [...(h.sells || []).filter((x) => x.id !== sell?.id), data] };
+  };
+  const preview = () => {
+    const sh = sharesOf();
+    if (!(+price.value > 0 && sh > 0)) { $("#sfPreview").innerHTML = ""; return; }
+    const lg = pfLedger(draft()), r = lg.sellSum.get(sell?.id || "draft");
+    $("#sfPreview").innerHTML = lg.short ? `<span class="down">超過可賣的股數</span>`
+      : `賣出金額 <b>${money(+price.value * sh)} 元</b><br>依先進先出，這筆已實現損益 <b class="${dirOf(r.pnl)}">${arrow(r.pnl)} ${money(r.pnl)} 元${r.pct != null ? `（${signed(r.pct)}%）` : ""}</b>`;
+  };
+  $$("#sfUnit button").forEach((b) => b.addEventListener("click", () => { $$("#sfUnit button").forEach((x) => x.setAttribute("aria-pressed", x === b)); preview(); }));
+  $("#sfAll").addEventListener("click", () => { $$("#sfUnit button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.unit === (avail % 1000 ? "share" : "lot"))); qty.value = avail % 1000 ? avail : avail / 1000; preview(); });
+  [price, qty, $("#sfDate")].forEach((el) => el.addEventListener("input", preview));
+  $("#sfBack").addEventListener("click", () => openHolding(code));
+  $("#sellForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const err = (m, el) => { $("#sfError").textContent = m; el?.focus(); };
+    const p = +price.value, sh = sharesOf();
+    if (!(p > 0)) return err("請輸入大於 0 的賣出價格", price);
+    if (!(sh > 0)) return err("請輸入數量（至少 1 股）", qty);
+    if (unitOf() === "share" && !Number.isInteger(+qty.value)) return err("股數請輸入整數", qty);
+    if (pfLedger(draft()).short) return err("賣出的股數超過那天以前買進的股數，請檢查日期或數量", qty);
+    const form = $("#sellForm");
+    const data = { price: +p.toFixed(2), shares: sh, date: $("#sfDate").value || todayISO(), note: $("#sfNote").value.trim(),
+      exit: chipValue(form, "exit"), plan: chipValue(form, "plan"), lesson: $("#sfLesson").value.trim() };
+    if (sell) Object.assign(sell, data);
+    else (h.sells ||= []).push({ id: pfId(), ...data });
+    savePf(); renderPortfolio(); refreshPfBadges(); renderJournal();
+    const r = pfLedger(h).sellSum.get(sell?.id || h.sells.at(-1).id);
+    toast(sell ? "已更新賣出紀錄" : `已賣出 <b>${esc(s0?.name || code)}</b> ${fmtShares(sh)}，已實現 ${money(r.pnl)} 元`);
+    openHolding(code);
+  });
+  if (!$("#drawer").classList.contains("open")) openDrawer(price); else price.focus({ preventScroll: true });
+  preview();
+}
+function deleteSell(code, sellId) {
+  const h = portfolio.find((x) => x.code === code);
+  const i = h.sells.findIndex((s) => s.id === sellId);
+  const [removed] = h.sells.splice(i, 1);
+  savePf(); renderPortfolio(); refreshPfBadges(); renderJournal(); openHolding(code);
+  toast("已刪除一筆賣出紀錄", { label: "復原", run: () => {
+    h.sells.splice(Math.min(i, h.sells.length), 0, removed);
+    savePf(); renderPortfolio(); refreshPfBadges(); renderJournal(); toast("已復原");
+  } });
+}
+
+// ---------- 配股提醒：除權時持有、但還沒補登的配股 ----------
+function bonusReminders(h) {
+  const list = state.dividends?.bonus?.get(h.code) || [];
+  const done = new Set([...(h.lots || []).filter((l) => l.bonus).map((l) => l.bonus), ...(h.bonusSkip || [])]);
+  return list.filter(([d]) => d <= state.market.date && !done.has(d)).map(([d, per]) => {
+    const held = heldBefore(h, d);
+    return { d, per, held, shares: Math.floor((held * per) / 1000) };
+  }).filter((b) => b.shares > 0);
+}
+document.addEventListener("click", (e) => {
+  const add = e.target instanceof Element && e.target.closest("[data-bonus-add]");
+  const skip = e.target instanceof Element && e.target.closest("[data-bonus-skip]");
+  if (!add && !skip) return;
+  const [code, d, shares] = (add || skip).dataset[add ? "bonusAdd" : "bonusSkip"].split("|");
+  const h = portfolio.find((x) => x.code === code);
+  if (!h) return;
+  if (add) h.lots.push({ id: pfId(), price: 0, shares: +shares, date: d, note: "配股", bonus: d });
+  else (h.bonusSkip ||= []).push(d);
+  savePf(); renderPortfolio(); refreshPfBadges(); renderJournal();
+  if ($("#drawer").classList.contains("open") && $("#drawerKicker").textContent.includes(code)) openHolding(code);
+  toast(add ? `已補登 <b>${esc(stockOf(code)?.name || code)}</b> 配股 ${fmt(+shares, 0)} 股（成本 0 元，均價會跟著下降）` : "已標記為處理過");
+});
 
 function deleteLot(code, lotId) {
   const h = portfolio.find((x) => x.code === code);
   const i = h.lots.findIndex((l) => l.id === lotId);
   const [removed] = h.lots.splice(i, 1);
+  if (pfLedger(h).short) { // 這筆買進有部分已經賣出，刪掉帳會對不起來
+    h.lots.splice(i, 0, removed);
+    toast("這筆買進有部分已經賣出，請先刪除或修改對應的賣出紀錄");
+    return;
+  }
   const hi = portfolio.indexOf(h);
   if (!h.lots.length) portfolio.splice(hi, 1);
-  savePf(); renderPortfolio(); refreshPfBadges();
+  savePf(); renderPortfolio(); refreshPfBadges(); renderJournal();
   h.lots.length ? openHolding(code) : closeDrawer();
   toast(`已刪除一筆買進紀錄`, { label: "復原", run: () => {
     if (!portfolio.includes(h)) portfolio.splice(Math.min(hi, portfolio.length), 0, h);
@@ -2533,12 +2757,14 @@ function pfStockBlock(code) {
   if (!h) return `<div class="pf-inline"><div><b>我的持股</b><div class="faint" style="font-size:13px">尚未持有這檔股票</div></div>
     <button class="btn primary sm" data-pf-new="${esc(code)}">＋ 加入持股</button></div>`;
   const p = position(h);
+  if (!p.shares) return `<div class="pf-inline"><div><b>我的持股 · 已全部賣出</b><div style="font-size:13px">已實現 <span class="${dirOf(p.ledger.realized)}">${money(p.ledger.realized)} 元</span></div></div>
+    <button class="btn ghost sm" data-pf-manage="${esc(code)}">查看紀錄</button></div>`;
   return `<div class="pf-inline held"><div><b>我的持股 · ${fmtShares(p.shares)}</b>
       <div style="font-size:13px">均價 ${fmt(p.avg, 2)}　<span class="${dirOf(p.pnl ?? 0)}">${p.pnl != null ? `${arrow(p.pnl)} ${money(p.pnl)} 元（${signed(p.pnlPct)}%）` : ""}</span></div></div>
     <button class="btn ghost sm" data-pf-manage="${esc(code)}">管理持股</button></div>`;
 }
 function refreshPfBadges() {
-  const n = portfolio.filter((h) => h.lots.length).length;
+  const n = portfolio.filter((h) => heldShares(h) > 0).length;
   $("#navPfCount").textContent = n;
   $("#mnPfCount").textContent = n || "";
 }
@@ -4026,10 +4252,15 @@ const PFH = { data: null, month: null, view: "ret", token: 0 };
 const wan = (v) => { const a = Math.abs(v); return `${v > 0 ? "+" : v < 0 ? "−" : ""}${a >= 1e4 ? `${fmt(a / 1e4, a >= 1e6 ? 0 : 1)}萬` : fmt(a, 0)}`; };
 
 function computePfHistory(hists) {
-  const lots = portfolio.flatMap((h) => h.lots.map((l) => ({ code: h.code, ...l }))).filter((l) => hists[l.code]);
-  if (!lots.length) return null;
+  // 現金流法：買進是流入、賣出是領回；每天的損益＝收盤市值＋當天賣出所得－當天買進金額－前一天市值
+  const ev = portfolio.flatMap((h) => [
+    ...(h.lots || []).map((l) => ({ code: h.code, t: l.date, sh: l.shares, price: l.price, buy: true })),
+    ...(h.sells || []).map((s) => ({ code: h.code, t: s.date, sh: s.shares, price: s.price, buy: false })),
+  ]).filter((e) => hists[e.code] && e.t).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : (a.buy ? 0 : 1) - (b.buy ? 0 : 1)));
+  if (!ev.length) return null;
   const start = Object.values(hists).reduce((a, d) => (d.t[0] < a ? d.t[0] : a), "9999");
   const days = state.kline.map((k) => k.t).filter((t) => t >= start && t <= state.market.date);
+  if (!days.length) return null;
   // 每檔股票：日期 → 收盤（沒成交的日子沿用前一天）
   const close = {};
   for (const [code, d] of Object.entries(hists)) {
@@ -4037,20 +4268,37 @@ function computePfHistory(hists) {
     let last = null;
     close[code] = days.map((t) => (m.has(t) ? (last = m.get(t)) : last));
   }
+  const held = {}, queues = {};
+  const apply = (e) => {
+    held[e.code] = (held[e.code] || 0) + (e.buy ? e.sh : -e.sh);
+    const q = (queues[e.code] ||= []);
+    if (e.buy) { q.push({ price: e.price, left: e.sh }); return; }
+    let need = e.sh;
+    while (need > 0 && q.length) { const b = q[0], x = Math.min(need, b.left); b.left -= x; need -= x; if (!b.left) q.shift(); }
+  };
+  let ei = 0;
+  while (ei < ev.length && ev[ei].t < days[0]) apply(ev[ei++]); // 第一天以前的交易：當成期初部位
   const idxClose = new Map(state.kline.map((k) => [k.t, k.c]));
   const out = { days, mv: [], cost: [], pnl: [], r: [], cum: [], bench: [] };
   let cum = 1;
   days.forEach((t, i) => {
-    let mv = 0, cost = 0, inflow = 0, prevMv = 0;
-    for (const l of lots) {
-      const c = close[l.code][i];
-      if (l.date > t || c == null) continue; // 還沒買或還沒有價格
-      mv += c * l.shares; cost += l.price * l.shares;
-      const bought = i === 0 ? l.date >= t : l.date > days[i - 1]; // 這天（含前一個交易日之後的假日）才買進
-      if (bought) inflow += l.price * l.shares;
-      else prevMv += (i ? close[l.code][i - 1] ?? c : c) * l.shares;
+    let prevMv = 0, inflow = 0, outflow = 0;
+    for (const [code, sh] of Object.entries(held)) {
+      const c = i ? close[code][i - 1] ?? close[code][i] : close[code][i];
+      if (sh && c != null) prevMv += c * sh;
     }
-    const pnl = i === 0 && inflow === 0 ? null : mv - prevMv - inflow;
+    let flows = false;
+    while (ei < ev.length && ev[ei].t <= t) { // 前一個交易日之後（含假日）到今天的交易
+      const e = ev[ei++];
+      if (close[e.code][i] == null) { apply(e); continue; }
+      if (e.buy) inflow += e.price * e.sh; else outflow += e.price * e.sh;
+      flows = true;
+      apply(e);
+    }
+    let mv = 0, cost = 0;
+    for (const [code, sh] of Object.entries(held)) { const c = close[code][i]; if (sh && c != null) mv += c * sh; }
+    for (const q of Object.values(queues)) for (const b of q) cost += b.price * b.left;
+    const pnl = i === 0 && !flows ? null : mv + outflow - prevMv - inflow;
     const base = prevMv + inflow;
     const r = pnl != null && base > 0 ? pnl / base : null;
     if (r != null) cum *= 1 + r;
@@ -4484,6 +4732,17 @@ const HELP = {
     "外環顏色是產業的成交值加權漲跌幅，紅漲綠跌",
     "點扇區可以看這個產業的成分股",
     "法人金額＝個股買賣超股數 × 收盤價（估算）"] },
+  jnKpis: { t: "怎麼看交易成績單？", rows: [
+    "只算已經賣出的部分；賣出時依「先進先出」扣掉最早買進的那幾筆",
+    "勝率＝賺錢的賣出筆數 ÷ 全部賣出筆數",
+    "盈虧比＝平均每筆賺的 ÷ 平均每筆賠的；大於 1 代表賺的時候賺得比賠的時候多",
+    "照計畫比例：賣出時有填「有沒有照計畫」的那幾筆裡，照計畫的占多少",
+    "都還沒扣手續費與證交稅"] },
+  jnReview: { t: "怎麼用潮汐復盤？", rows: [
+    "把賣出的成績依「有沒有照計畫」「買進時的策略標籤」「賣出原因」分組比較",
+    "例：照計畫的勝率明顯比較高，就代表守紀律對你有用",
+    "例：「題材消息」標籤一直賠，可能代表這種做法不適合你",
+    "買進時標策略、賣出時填原因，記得越多，復盤越準"] },
   stkKline: { t: "怎麼看個股 K 線？", rows: [
     "紅 K＝收盤比開盤高、綠 K＝比開盤低；黃、紫、藍線是 5／20／60 日均線",
     "「息／權」小標＝除權息日；這裡是原始價格，所以那天會有往下的缺口，不是真的大跌",
@@ -4616,7 +4875,7 @@ function loadAlerts() {
 }
 function loadDividends() {
   if (!dividendsPromise) dividendsPromise = fetch("data/dividends.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
-    state.dividends = j ? { since: j.since, map: new Map(Object.entries(j.stocks || {})) } : { since: null, map: new Map() };
+    state.dividends = j ? { since: j.since, map: new Map(Object.entries(j.stocks || {})), bonus: new Map(Object.entries(j.bonus || {})) } : { since: null, map: new Map(), bonus: new Map() };
     return state.dividends;
   });
   return dividendsPromise;
@@ -4647,13 +4906,119 @@ function dividendsOf(h) {
   let got = 0, times = 0;
   for (const [d, cash] of list) {
     if (d > state.market.date) continue;
-    const sh = h.lots.reduce((a, l) => a + (l.date && l.date < d ? l.shares : 0), 0);
+    const sh = heldBefore(h, d);
     if (sh > 0) { got += sh * cash; times++; }
   }
   const nx = nextExdiv(h.code);
-  const nextAmt = nx && nx.cash > 0 ? h.lots.reduce((a, l) => a + (l.date && l.date < nx.d ? l.shares : 0), 0) * nx.cash : 0;
+  const nextAmt = nx && nx.cash > 0 ? heldBefore(h, nx.d) * nx.cash : 0;
   return { got, times, next: nextAmt > 0 ? { d: nx.d, amt: nextAmt, cash: nx.cash } : null };
 }
+
+// ==========================================================================
+// 交易日誌（#/journal）：所有買賣紀錄＋理由與心得，加上已實現損益的復盤統計
+// 資料就是「我的持股」的買進／賣出紀錄，存在同一個 localStorage（ts-portfolio）
+// ==========================================================================
+const jnUI = { side: "all" };
+function jnData() {
+  const entries = [], closed = [];
+  let realized = 0, divs = 0;
+  for (const h of portfolio) {
+    const lg = pfLedger(h), s = stockOf(h.code), name = s?.name || h.name || h.code;
+    closed.push(...lg.closed.map((c) => ({ ...c, tags: h.lots.find((l) => l.id === c.buyId)?.tags || [] })));
+    realized += lg.realized;
+    if (state.dividends) divs += dividendsOf(h).got;
+    for (const l of h.lots) entries.push({ side: "buy", h, name, rec: l });
+    for (const x of h.sells || []) entries.push({ side: "sell", h, name, rec: x, r: lg.sellSum.get(x.id) });
+  }
+  entries.sort((a, b) => (a.rec.date < b.rec.date ? 1 : a.rec.date > b.rec.date ? -1 : a.side === "sell" ? -1 : 1));
+  const sells = entries.filter((e) => e.side === "sell" && e.r);
+  return { entries, closed, sells, realized, divs };
+}
+function renderJournal() {
+  if (!state.market || !$("#jnKpisBody")) return;
+  const { entries, closed, sells, realized, divs } = jnData();
+  if (!entries.length) {
+    const none = `<p class="faint pf-none">還沒有任何交易紀錄。到「我的持股」<button class="linkish" data-pf-add>新增一筆買進</button>，賣出時記下原因，這裡就會幫你復盤。</p>`;
+    ["jnKpisBody", "jnListBody", "jnReviewBody"].forEach((id) => { $(`#${id}`).innerHTML = none; });
+    return;
+  }
+  // ---- 總覽 ----
+  const wins = sells.filter((e) => e.r.pnl > 0), losses = sells.filter((e) => e.r.pnl < 0);
+  const avgWin = wins.length ? wins.reduce((a, e) => a + e.r.pnl, 0) / wins.length : null;
+  const avgLoss = losses.length ? losses.reduce((a, e) => a + e.r.pnl, 0) / losses.length : null;
+  const sh = closed.reduce((a, c) => a + (c.days != null ? c.shares : 0), 0);
+  const avgDays = sh ? closed.reduce((a, c) => a + (c.days ?? 0) * c.shares, 0) / sh : null;
+  const planned = sells.filter((e) => e.rec.plan), onPlan = planned.filter((e) => e.rec.plan === "是");
+  const kpi = (label, val, sub = "") => `<div class="jn-kpi"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+  $("#jnKpisBody").innerHTML = `<div class="jn-kpis">
+    ${kpi("已實現損益", `<span class="${dirOf(realized)}">${arrow(realized)} ${money(realized)}</span>`, `${sells.length} 筆賣出 · 未扣手續費與稅`)}
+    ${kpi("勝率", sells.length ? `${fmt((wins.length / sells.length) * 100, 0)}%` : "—", `賺 ${wins.length} 筆・賠 ${losses.length} 筆`)}
+    ${kpi("盈虧比", avgWin != null && avgLoss ? `${fmt(avgWin / Math.abs(avgLoss), 2)}` : "—", `平均賺 ${avgWin != null ? money(avgWin) : "—"}・平均賠 ${avgLoss != null ? money(avgLoss) : "—"}`)}
+    ${kpi("平均持有", avgDays != null ? `${fmt(avgDays, 0)} 天` : "—", "依股數加權")}
+    ${kpi("照計畫比例", planned.length ? `${fmt((onPlan.length / planned.length) * 100, 0)}%` : "—", planned.length ? `${onPlan.length} / ${planned.length} 筆有填` : "賣出時填「有沒有照計畫」")}
+    ${kpi("已領現金股利", state.dividends ? `<span class="div-amt">${money(divs)}</span>` : "—", "稅前，含已賣出的部位")}
+  </div>`;
+  // ---- 紀錄列表 ----
+  const shown = entries.filter((e) => jnUI.side === "all" || (jnUI.side === "note" ? e.rec.reason || e.rec.lesson : e.side === jnUI.side)).slice(0, 150);
+  $("#jnListBody").innerHTML = shown.length ? `<ol class="jn-list">${shown.map((e) => {
+    const x = e.rec, buy = e.side === "buy";
+    const pnl = !buy && e.r ? e.r.pnl : null;
+    return `<li class="jn-item ${e.side}">
+      <div class="jn-date"><b>${md(x.date)}</b><small>${x.date.slice(0, 4)}</small></div>
+      <div class="jn-body">
+        <div class="jn-head"><span class="jn-side ${e.side}">${buy ? (x.bonus ? "配股" : "買進") : "賣出"}</span>
+          <button class="linkish jn-stock" data-jn-open="${esc(e.h.code)}">${esc(e.name)} <span class="faint">${esc(e.h.code)}</span></button>
+          <span class="mono">${x.bonus ? "" : `${fmt(x.price, 2)} × `}${fmtShares(x.shares)}</span>
+          ${pnl != null ? `<span class="jn-pnl ${dirOf(pnl)}">${arrow(pnl)} ${money(pnl)}${e.r.pct != null ? `（${signed(e.r.pct)}%）` : ""}${e.r.days != null ? ` · 持有 ${fmt(e.r.days, 0)} 天` : ""}</span>` : ""}
+        </div>
+        ${buy ? jnBuyLine(x) : jnSellLine(x)}
+        ${x.note ? `<span class="faint jn-note">${esc(x.note)}</span>` : ""}
+      </div>
+      <button class="icon-btn sm" data-jn-edit="${e.side}|${esc(e.h.code)}|${x.id}" title="編輯紀錄與日誌" aria-label="編輯這筆紀錄"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+    </li>`;
+  }).join("")}</ol>` : `<p class="faint">沒有符合的紀錄</p>`;
+  // ---- 潮汐復盤 ----
+  if (!sells.length) {
+    $("#jnReviewBody").innerHTML = `<div class="hd-wait"><b>賣出幾筆之後，這裡會開始復盤</b><span class="faint">買進時標上策略、賣出時記下原因和有沒有照計畫，就能看出哪種做法最適合你。</span></div>`;
+    return;
+  }
+  const group = (rows, keyOf) => {
+    const m = new Map();
+    for (const r of rows) for (const k of [].concat(keyOf(r))) {
+      if (!k) continue;
+      const g = m.get(k) || { k, n: 0, win: 0, pnl: 0, cost: 0 };
+      g.n++; g.pnl += r.pnl; g.cost += r.cost; if (r.pnl > 0) g.win++;
+      m.set(k, g);
+    }
+    return [...m.values()].sort((a, b) => b.pnl - a.pnl);
+  };
+  // 策略標籤：用每一段（買進批次對到賣出）的損益
+  const byTag = group(closed.map((c) => ({ pnl: c.pnl, cost: c.buyPrice * c.shares, tags: c.tags.length ? c.tags : ["沒標"] })), (r) => r.tags);
+  const bySell = (keyOf) => group(sells.map((e) => ({ pnl: e.r.pnl, cost: e.r.cost, e })), (r) => keyOf(r.e));
+  const byExit = bySell((e) => e.rec.exit || "沒填");
+  const byPlan = bySell((e) => (e.rec.plan === "是" ? "照計畫" : e.rec.plan === "否" ? "計畫外" : "沒填"));
+  const maxAbs = Math.max(...[...byTag, ...byExit, ...byPlan].map((g) => Math.abs(g.pnl)), 1);
+  const block = (title, rows) => `<div class="jn-rv"><div class="eyebrow">${title}</div>${rows.map((g) => `<div class="jn-rv-row">
+      <span class="jn-rv-k">${esc(g.k)}</span>
+      <span class="jn-rv-bar"><i class="${g.pnl >= 0 ? "up" : "down"}" style="width:${Math.max(3, (Math.abs(g.pnl) / maxAbs) * 100).toFixed(1)}%"></i></span>
+      <span class="jn-rv-v ${dirOf(g.pnl)}">${money(g.pnl)}</span>
+      <span class="jn-rv-s faint">${g.n} 筆・勝率 ${fmt((g.win / g.n) * 100, 0)}%${g.cost ? `・${signed((g.pnl / g.cost) * 100)}%` : ""}</span>
+    </div>`).join("")}</div>`;
+  $("#jnReviewBody").innerHTML = block("照計畫 vs 計畫外", byPlan) + block("依策略標籤（買進時標的）", byTag) + block("依賣出原因", byExit)
+    + `<p class="faint chips-foot">損益未扣手續費與證交稅；策略標籤以每一段「買進批次 → 賣出」計算。</p>`;
+}
+$("#jnSide").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-v]"); if (!b) return;
+  jnUI.side = b.dataset.v; $$("#jnSide button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderJournal();
+});
+$("#jnListBody").addEventListener("click", (e) => {
+  const o = e.target.closest("[data-jn-open]");
+  if (o) { openHolding(o.dataset.jnOpen); return; }
+  const ed = e.target.closest("[data-jn-edit]");
+  if (!ed) return;
+  const [side, code, id] = ed.dataset.jnEdit.split("|");
+  side === "buy" ? openLotForm({ code, lotId: id }) : openSellForm({ code, sellId: id });
+});
 
 route();
 // 進場動畫只播一次，之後移動模組不再重播
