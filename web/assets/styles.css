@@ -2069,3 +2069,17 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
 .stk-svg .mg-area { fill: color-mix(in srgb, var(--ma5) 16%, transparent); }
 .stk-val b { font-size: 14px; }
 @media (max-width: 640px) { .stk-ctrls .seg button { padding-left: 8px; padding-right: 8px; } }
+
+/* 處置股、注意股、現金股利 */
+.alert-badge { display: inline-flex; align-items: center; width: max-content; padding: 2px 9px; margin-left: 6px; border-radius: 999px; font-size: 12px; font-weight: 700; vertical-align: 1px; cursor: help; }
+.alert-badge.dispose { color: #ff8a65; background: color-mix(in srgb, #ff8a65 15%, transparent); border: 1px solid color-mix(in srgb, #ff8a65 45%, transparent); }
+.alert-badge.notice { color: var(--c-dealer); background: color-mix(in srgb, var(--c-dealer) 12%, transparent); border: 1px dashed color-mix(in srgb, var(--c-dealer) 50%, transparent); }
+.stk-price .alert-badge { align-self: flex-end; margin-left: 0; }
+.exdiv-row { gap: 6px; flex-wrap: wrap; }
+.exdiv-row .alert-badge, .tc-name .alert-badge { margin-left: 0; }
+.tc-name .alert-badge { margin-top: 4px; font-size: 11px; padding: 1px 8px; }
+.pf-table .alert-badge { font-size: 11px; padding: 1px 7px; }
+.div-amt { color: var(--c-dealer); font-family: var(--mono); }
+.div-next { color: var(--c-dealer) !important; }
+@container (max-width: 760px) { .pc-div { display: none; } }
+@container (max-width: 1180px) { .pf-table .pc-w { display: none; } }
