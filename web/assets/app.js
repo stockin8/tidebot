@@ -2580,11 +2580,11 @@ function openLotForm({ code = null, lotId = null } = {}) {
     const num2 = (el) => (+el.value > 0 ? +(+el.value).toFixed(2) : null);
     const data = { price: +p.toFixed(2), shares: sh, date: $("#pfDate").value || todayISO(), note: $("#pfNote").value.trim(),
       tags: chipValue($("#pfForm"), "tags"), reason: $("#pfReason").value.trim(), stop: num2($("#pfStop")), target: num2($("#pfTarget")) };
+    let hh = portfolio.find((x) => x.code === picked.code);
     if (lot) { // 改了日期或股數後，原本的賣出要還對得起來
       const test = { ...hh, lots: hh.lots.map((l) => (l.id === lot.id ? { ...l, ...data } : l)) };
       if (pfLedger(test).short) return err("改完之後，之前的賣出股數會超過持有，請先調整賣出紀錄", qty);
     }
-    let hh = portfolio.find((x) => x.code === picked.code);
     if (lot) Object.assign(lot, data);
     else {
       if (!hh) { hh = { code: picked.code, name: picked.name, lots: [] }; portfolio.push(hh); }
