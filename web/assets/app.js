@@ -219,7 +219,7 @@ function renderPulse() {
   $("#pulse").innerHTML = `
     <div class="pulse-top">
       <div>
-        <div class="eyebrow">市場脈搏 · 加權指數</div>
+        <div class="eyebrow">市場脈搏 · 加權指數 ${helpBtn("pulse")}</div>
         <div class="pulse-index">
           <span class="big-num">${countSpan(tx.close, 2, 0.985)}</span>
           <span class="big-delta ${dirOf(tx.chg)}">${arrow(tx.chg)} ${signed(tx.chg)}<span class="pill ${dirOf(tx.chg)}">${signed(tx.pct)}%</span></span>
@@ -352,21 +352,21 @@ function renderStats() {
       <div class="stat-value">${countSpan(tp.close, 2)}</div>
       <div class="stat-delta ${dirOf(tp.chg)}">${arrow(tp.chg)} ${signed(tp.chg)}<span class="pill ${dirOf(tp.chg)}">${signed(tp.pct)}%</span></div>
       <div class="stat-foot"><span>上櫃成交值 <b>${fmt(t.tpex, 0)} 億</b></span></div>`),
-    card(1, `<div class="stat-label">${icon("value")}全市場成交值</div>
+    card(1, `<div class="stat-label">${icon("value")}全市場成交值 ${helpBtn("stValue")}</div>
       <div class="stat-value">${countSpan(t.total, 0)}<small>億</small></div>
       <div class="stat-delta muted">${volChg == null ? "" : `上市較前日 <span class="pill flat">${arrow(volChg)} ${signed(volChg, 1)}%</span>`}</div>
       <div class="stat-foot"><span>前十大集中度 <b>${fmt((top10 / allV) * 100, 1)}%</b></span></div>`),
-    card(2, `<div class="stat-label">${icon("breadth")}市場寬度 <span class="faint">· ${fmt(b.total, 0)} 檔</span></div>
+    card(2, `<div class="stat-label">${icon("breadth")}市場寬度 <span class="faint">· ${fmt(b.total, 0)} 檔</span> ${helpBtn("stBreadth")}</div>
       <div class="stat-value"><span class="up">${countSpan(b.up)}</span><small>漲</small> <span class="faint" style="font-weight:300">/</span> <span class="down">${countSpan(b.down)}</span><small>跌</small></div>
       <div class="ad-bar" role="img" aria-label="上漲 ${pu.toFixed(1)}%、平盤 ${pf.toFixed(1)}%、下跌 ${pd.toFixed(1)}%">
         <span style="width:${pu}%; background:var(--up)"></span><span style="width:${pf}%; background:var(--flat)"></span><span style="width:${pd}%; background:var(--down)"></span></div>
       <div class="ad-legend"><span class="up">▲ ${pu.toFixed(1)}%</span><span class="faint">平 ${fmt(b.flat, 0)}</span><span class="down">▼ ${pd.toFixed(1)}%</span></div>
       <div class="stat-foot"><span>漲停 <b class="up">${lu}</b></span><span>跌停 <b class="down">${ld}</b></span></div>`),
-    card(3, `<div class="stat-label">${icon("inst")}三大法人 <span class="faint">· 上市</span></div>
+    card(3, `<div class="stat-label">${icon("inst")}三大法人 <span class="faint">· 上市</span> ${helpBtn("stInst")}</div>
       <div class="stat-value ${dirOf(inst.total)}">${inst.total < 0 ? "−" : "+"}${countSpan(Math.abs(inst.total), 1)}<small>億</small></div>
       <div class="stat-delta ${dirOf(inst.total)}">${arrow(inst.total)} ${inst.total >= 0 ? "買超" : "賣超"}</div>
       <div class="stat-foot"><span>外資 <b class="${dirOf(inst.foreign)}">${signed(inst.foreign, 0)}</b></span><span>投信 <b class="${dirOf(inst.trust)}">${signed(inst.trust, 0)}</b></span><span>自營 <b class="${dirOf(inst.dealer)}">${signed(inst.dealer, 0)}</b></span></div>`),
-    mg ? card(4, `<div class="stat-label">${icon("margin")}融資餘額 <span class="faint">· 上市</span></div>
+    mg ? card(4, `<div class="stat-label">${icon("margin")}融資餘額 <span class="faint">· 上市</span> ${helpBtn("stMargin")}</div>
       <div class="stat-value">${countSpan(mg.margin_amt, 0)}<small>億</small></div>
       <div class="stat-delta ${dirOf(mg.margin_chg)}">${arrow(mg.margin_chg)} ${signed(mg.margin_chg, 1)} 億</div>
       <div class="stat-foot"><span>融券 <b>${fmt(mg.short_lots, 0)} 張</b></span><span class="${dirOf(mg.short_chg)}">${signed(mg.short_chg, 0)}</span></div>`) : "",
@@ -1248,8 +1248,8 @@ const MODULES = {
   watch:   { name: "我的自選股",     span: 4, page: "overview", desc: "你加星號關注的個股" },
   heat:    { name: "產業熱力圖",     span: 8, page: "overview", desc: "各產業成交值與漲跌一覽" },
   exdiv:   { name: "近期除權息",     span: 12, page: "overview", desc: "除權息日、現金股利與殖利率（含 ETF）" },
-  flowStream: { name: "資金潮流",   span: 12, page: "flow", desc: "各產業成交值疊成的潮水圖，看錢往哪裡流" },
-  flowShift:  { name: "漲潮・退潮",  span: 6, page: "flow", desc: "成交比重變大、變小最多的產業" },
+  flowStream: { name: "資金潮位",   span: 12, page: "flow", desc: "每個產業的資金水位，跟它自己的平常比" },
+  flowShift:  { name: "湧入・流出",  span: 6, page: "flow", desc: "成交比重變大、變小最多的產業" },
   flowInst:   { name: "法人潮汐表",  span: 6, page: "flow", desc: "產業 × 20 天的法人買賣超金額" },
   nightTx: { name: "夜盤台指期",     span: 4, page: "overview", desc: "昨晚期交所盤後交易的台指期，與隔天日盤的對照" },
   movers:  { name: "個股排行",       span: 12, page: "overview", desc: "成交值、漲跌幅、法人買賣超排行" },
@@ -2252,7 +2252,7 @@ function renderPortfolio() {
   const cost = pos.reduce((a, p) => a + p.cost, 0);
   const mv = live.reduce((a, p) => a + p.mv, 0);
   const liveCost = live.reduce((a, p) => a + p.cost, 0);
-  const pnl = mv - liveCost, pnlPct = liveCost ? (pnl / liveCost) * 100 : 0;
+  const pnl = live.reduce((a, p) => a + p.pnl, 0), pnlPct = liveCost ? (pnl / liveCost) * 100 : 0; // 跟各檔一樣，已扣預估的賣出手續費與證交稅
   const day = live.reduce((a, p) => a + (p.day ?? 0), 0);
   const dayPct = mv - day ? (day / (mv - day)) * 100 : 0;
   const winN = live.filter((p) => p.pnl > 0).length, loseN = live.filter((p) => p.pnl < 0).length;
@@ -2292,15 +2292,15 @@ function renderPortfolio() {
 
   const card = (i, html) => `<div class="card stat hud">${html}</div>`;
   $("#pfKpis").innerHTML = `
-      ${card(0, `<div class="stat-label">${icon("value")}持股市值</div>
+      ${card(0, `<div class="stat-label">${icon("value")}持股市值 ${helpBtn("pfMv")}</div>
         <div class="stat-value">${countSpan(mv, 0, 0.97)}<small>元</small></div>
         <div class="stat-foot"><span>投入成本 <b>${money(cost)}</b></span><span>${n} 檔</span></div>`)}
-      ${card(1, `<div class="stat-label">${icon("otc")}未實現損益</div>
+      ${card(1, `<div class="stat-label">${icon("otc")}未實現損益 ${helpBtn("pfPnl")}</div>
         <div class="stat-value ${dirOf(pnl)}">${arrow(pnl)} ${money(pnl)}<small>元</small></div>
         <div class="stat-delta ${dirOf(pnl)}"><span class="pill ${dirOf(pnl)}">${signed(pnlPct)}%</span></div>
         <div class="stat-foot"><span>獲利 <b class="up">${winN}</b> 檔</span><span>虧損 <b class="down">${loseN}</b> 檔</span></div>
         ${anySell ? `<div class="stat-foot"><span>已實現 <b class="${dirOf(realizedAll)}">${money(realizedAll)}</b></span><a class="linkish" href="#/journal">交易日誌 →</a></div>` : ""}`)}
-      ${card(2, `<div class="stat-label">${icon("breadth")}今日損益</div>
+      ${card(2, `<div class="stat-label">${icon("breadth")}今日損益 ${helpBtn("pfDay")}</div>
         <div class="stat-value ${dirOf(day)}">${arrow(day)} ${money(day)}<small>元</small></div>
         <div class="stat-delta ${dirOf(day)}"><span class="pill ${dirOf(day)}">${signed(dayPct)}%</span></div>
         <div class="stat-foot"><span>上漲 <b class="up">${upN}</b></span><span>下跌 <b class="down">${dnN}</b></span></div>`)}
@@ -4618,12 +4618,10 @@ $("#exdivBody").addEventListener("keydown", (e) => {
 
 // ==========================================================================
 // 產業資金流（data/flow.json，發佈時由 pipeline/build_stocks.py 產生）
-// 資金潮流：各產業成交值疊成的潮水圖；漲潮・退潮：成交比重的轉移；法人潮汐表：產業 × 20 天法人買賣超
+// 資金潮位：各產業資金比重對照自己的平常水位；湧入・流出：成交比重的轉移；法人潮汐表：產業 × 20 天法人買賣超
 // ==========================================================================
 const FLOW_MODULES = ["flowStream", "flowShift", "flowInst"];
-const FLOW_COLORS = ["#2dd4bf", "#38bdf8", "#818cf8", "#c084fc", "#f472b6", "#fb923c", "#facc15", "#4ade80"];
-const FLOW_OTHER = "#64748b";
-const flowUI = { mode: "value", range: 60, who: "all" };
+const flowUI = { who: "all" };
 let flowPromise = null, flowRendered = false, flowWaiting = false, flowDrawn = false;
 
 function loadFlow() {
@@ -4656,98 +4654,95 @@ function renderFlowAll() {
 }
 const fsum = (a) => a.reduce((t, x) => t + x, 0);
 
-// ---------- 資金潮流（潮水圖） ----------
-function flowLayers() {
-  const f = state.flow, N = f.dates.length, s0 = Math.max(0, N - flowUI.range);
-  const dates = f.dates.slice(s0);
-  const inds = f.inds.map((r) => ({ name: r.name, v: r.val.slice(s0) })).sort((a, b) => fsum(b.v) - fsum(a.v));
-  const top = inds.slice(0, 8).map((l, i) => ({ ...l, color: FLOW_COLORS[i] }));
-  const rest = inds.slice(8);
-  const other = { name: "其他產業", other: true, count: rest.length, color: FLOW_OTHER, v: dates.map((_, i) => fsum(rest.map((r) => r.v[i]))) };
-  // 由內往外排：最大的在中間，越小越靠外側，「其他產業」放最上層
-  const ordered = [];
-  top.forEach((l, i) => (i % 2 ? ordered.unshift(l) : ordered.push(l)));
-  ordered.push(other);
-  const total = dates.map((_, i) => fsum(ordered.map((l) => l.v[i])));
-  return { dates, layers: ordered, total };
-}
+// ---------- 潮位小圖牆：每個產業的資金比重，對照它自己的平常水位 ----------
+// 比重＝產業成交值 ÷ 全市場；曲線用 5 日平均比重（去掉單日雜訊），虛線＝整段期間的平均（平常水位）
+// 潮位＝近 5 日平均比重 ÷ 平常 − 1；方向＝今天的潮位比 5 個交易日前高（漲）或低（退）
 const smoothPath = (pts, move = "M") => pts.map((p, i) => {
   if (i === 0) return `${move}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
   const q = pts[i - 1], mx = ((q[0] + p[0]) / 2).toFixed(1);
   return `C${mx},${q[1].toFixed(1)} ${mx},${p[1].toFixed(1)} ${p[0].toFixed(1)},${p[1].toFixed(1)}`;
 }).join("");
+const TIDE_MIN_SHARE = 0.4, TIDE_FLAT = 0.03;
+const TIDE_STATES = { heat: "↑ 升溫中", cool: "↘ 開始降溫", warm: "↗ 開始回暖", chill: "↓ 持續降溫", flat: "→ 持平" };
+
+function tideWall() {
+  const f = state.flow, N = f.dates.length;
+  if (N < 10) return null;
+  const rows = f.inds.map((r) => {
+    const s = r.val.map((v, i) => (f.total[i] ? (v / f.total[i]) * 100 : 0));
+    const base = fsum(s) / N;
+    const m5 = s.map((_, t) => (t < 4 ? null : (s[t] + s[t - 1] + s[t - 2] + s[t - 3] + s[t - 4]) / 5));
+    const lvl = (t) => m5[t] / base - 1;
+    const L = lvl(N - 1), M = L - lvl(N - 6);
+    return { name: r.name, base, now: m5[N - 1], L, M, was: lvl(N - 6), m5, val: r.val[N - 1],
+      // 四種狀態：水位高或低 × 最近 5 天在升或降
+      dir: Math.abs(M) < TIDE_FLAT ? "flat" : L >= 0 ? (M > 0 ? "heat" : "cool") : (M > 0 ? "warm" : "chill") };
+  }).filter((r) => r.base >= TIDE_MIN_SHARE).sort((a, b) => b.L - a.L);
+  return { rows, dates: f.dates, N };
+}
+
+function tideCard(r, dates, k) {
+  const W = 240, H = 64, P = 3;
+  const idx = r.m5.map((v, i) => (v == null ? null : i)).filter((i) => i != null);
+  const vals = idx.map((i) => r.m5[i]);
+  const lo = Math.min(r.base, ...vals), hi = Math.max(r.base, ...vals), pad = (hi - lo) * 0.12 || r.base * 0.1 || 1;
+  const X = (j) => P + (j / Math.max(idx.length - 1, 1)) * (W - P * 2), Y = (v) => P + (1 - (v - (lo - pad)) / (hi - lo + pad * 2)) * (H - P * 2);
+  const pts = vals.map((v, j) => [X(j), Y(v)]), yb = Y(r.base);
+  const line = smoothPath(pts);
+  const area = `${line}L${X(idx.length - 1).toFixed(1)},${yb.toFixed(1)}L${X(0).toFixed(1)},${yb.toFixed(1)}Z`;
+  const id = `tw${k}`;
+  const lastX = X(idx.length - 1), x5 = X(Math.max(idx.length - 6, 0));
+  const dirTxt = TIDE_STATES[r.dir];
+  const pctTxt = (v) => `${v >= 0 ? "+" : "−"}${fmt(Math.abs(v) * 100, 0)}%`;
+  return `<button class="tw-card ${r.L >= 0 ? "hi" : "lo"}" data-ind="${esc(r.name)}" data-k="${k}" style="--i:${k}">
+    <span class="tw-head"><b class="tw-name">${esc(r.name)}</b><span class="tw-lv ${dirOf(r.L)}">${pctTxt(r.L)}</span></span>
+    <span class="tw-sub"><span class="tw-dir ${r.dir}">${dirTxt}</span><span class="faint">比重 ${fmt(r.now, 1)}%・平常 ${fmt(r.base, 1)}%</span></span>
+    <svg class="tw-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+      <defs><clipPath id="${id}a"><rect x="0" y="0" width="${W}" height="${yb.toFixed(1)}"/></clipPath>
+        <clipPath id="${id}b"><rect x="0" y="${yb.toFixed(1)}" width="${W}" height="${(H - yb).toFixed(1)}"/></clipPath></defs>
+      <rect class="tw-recent" x="${x5.toFixed(1)}" y="0" width="${(lastX - x5 + P).toFixed(1)}" height="${H}"/>
+      <path class="tw-up" d="${area}" clip-path="url(#${id}a)"/><path class="tw-dn" d="${area}" clip-path="url(#${id}b)"/>
+      <line class="tw-base" x1="0" x2="${W}" y1="${yb.toFixed(1)}" y2="${yb.toFixed(1)}"/>
+      <path class="tw-line" d="${line}"/>
+      <circle class="tw-now ${dirOf(r.L)}" cx="${lastX.toFixed(1)}" cy="${pts.at(-1)[1].toFixed(1)}" r="2.6"/>
+      <line class="tw-cur" x1="0" x2="0" y1="0" y2="${H}" style="opacity:0"/>
+    </svg>
+    <span class="tw-axis"><span>${md(dates[idx[0]])}</span><span>${md(dates.at(-1))}</span></span>
+  </button>`;
+}
 
 function renderFlowStream() {
   const box = $("#flowStreamBody");
   if (!box || !state.flow) return;
-  const { dates, layers, total } = flowLayers();
-  const n = dates.length, share = flowUI.mode === "share";
-  const W = Math.max(box.clientWidth, 320), H = 330, L = 6, R = 6, T = 10, B = 24;
-  const step = (W - L - R) / Math.max(n - 1, 1);
-  const x = (i) => L + i * step;
-  const maxT = Math.max(...total);
-  const ypx = share ? (u) => T + (1 - u / 100) * (H - T - B) : (u) => T + (H - T - B) / 2 - (u / maxT) * (H - T - B) * 0.96;
-  // 每層的下緣與上緣（資料單位）
-  const base = total.map((t) => (share ? 0 : -t / 2));
-  const acc = base.slice();
-  const geo = layers.map((l) => {
-    const y0 = acc.slice();
-    const y1 = l.v.map((v, i) => (acc[i] += share ? (v / total[i]) * 100 : v));
-    return { l, y0: y0.map(ypx), y1: y1.map(ypx) };
-  });
-  const paths = geo.map((g, li) => {
-    const top = g.y1.map((y, i) => [x(i), y]);
-    const bot = g.y0.map((y, i) => [x(i), y]).reverse();
-    return `<path class="fl-layer${g.l.other ? " other" : ""}" data-l="${li}" d="${smoothPath(top)}${smoothPath(bot, "L")}Z" fill="${g.l.color}"/>`;
-  }).join("");
-  // 層內標籤：放在最寬的位置，太窄就不放
-  const labels = geo.map((g) => {
-    let bi = 0, bw = 0;
-    g.y0.forEach((y, i) => { const w = y - g.y1[i]; if (w > bw && i > n * 0.08 && i < n * 0.92) { bw = w; bi = i; } });
-    if (bw < 17) return "";
-    const cx = Math.min(Math.max(x(bi), L + 40), W - R - 40);
-    return `<text class="fl-label" x="${cx.toFixed(1)}" y="${((g.y0[bi] + g.y1[bi]) / 2 + 4).toFixed(1)}" text-anchor="middle">${esc(g.l.name)}</text>`;
-  }).join("");
-  const ticks = [];
-  const every = Math.max(1, Math.round(n / (W < 560 ? 4 : 7)));
-  for (let i = 0; i < n; i += every) ticks.push(i);
-  const axis = ticks.map((i) => `<text class="fl-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : "middle"}">${md(dates[i])}</text>`).join("");
-  const anim = !flowDrawn;
-  flowDrawn = true;
-  const lastShare = (l) => (l.v[n - 1] / total[n - 1]) * 100;
-  box.innerHTML = `<div class="fl-wrap">
-    <svg class="fl-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="各產業成交值潮水圖">
-      <defs><clipPath id="flClip"><rect class="${anim ? "fl-reveal" : ""}" x="0" y="0" width="${W}" height="${H}"/></clipPath>
-        <linearGradient id="flSheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
-      <g clip-path="url(#flClip)">${paths}${labels}</g>
-      <line class="fl-guide" x1="0" x2="0" y1="${T}" y2="${H - B}" style="opacity:0"/>
-      ${axis}
-    </svg></div>
-    <div class="fl-legend">${layers.slice().reverse().map((l) => `<button class="fl-key${l.other ? " other" : ""}" data-name="${esc(l.name)}" ${l.other ? "disabled" : ""}>
-      <i style="background:${l.color}"></i>${esc(l.name)}${l.other ? `（${l.count} 個）` : ""}<b>${fmt(lastShare(l), 1)}%</b></button>`).join("")}</div>`;
-  $("#flowStreamSub").textContent = share
-    ? `每天 100% 的成交值，各產業各占多少 · 最近 ${n} 個交易日`
-    : `各產業每天的成交值疊起來，越厚＝錢越多 · 最近 ${n} 個交易日`;
-  const svg = box.querySelector(".fl-svg"), guide = box.querySelector(".fl-guide");
-  svg.addEventListener("mousemove", (e) => {
-    const r = svg.getBoundingClientRect();
-    const i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) * (W / r.width) - L) / step)));
-    guide.setAttribute("x1", x(i)); guide.setAttribute("x2", x(i)); guide.style.opacity = 1;
-    const hl = e.target.closest?.("path[data-l]")?.dataset.l;
-    svg.querySelectorAll(".fl-layer").forEach((p) => p.classList.toggle("dim", hl != null && p.dataset.l !== hl));
-    const rows = layers.map((l, li) => ({ l, li, v: l.v[i] })).sort((a, b) => b.v - a.v);
-    showTip(`<div class="tt-title">${dateLabel(dates[i])} · 合計 ${fmt(total[i], 0)} 億</div>
-      ${rows.map((o) => `<div class="tt-row${String(o.li) === hl ? " on" : ""}"><span><i class="fl-dot" style="background:${o.l.color}"></i>${esc(o.l.name)}</span><b>${fmt(o.v, 0)} 億 · ${fmt((o.v / total[i]) * 100, 1)}%</b></div>`).join("")}`, e.clientX, e.clientY);
-  });
-  svg.addEventListener("mouseleave", () => { hideTip(); guide.style.opacity = 0; svg.querySelectorAll(".fl-layer").forEach((p) => p.classList.remove("dim")); });
-  svg.addEventListener("click", (e) => {
-    const p = e.target.closest?.("path[data-l]");
-    const l = p && layers[+p.dataset.l];
-    if (l && !l.other && !isEditing()) { hideTip(); openIndustry(l.name); }
+  const tw = tideWall();
+  if (!tw) { box.innerHTML = `<div class="faint scr-empty">需要 10 個交易日的資料</div>`; return; }
+  const { rows, dates, N } = tw;
+  const hot = rows.filter((r) => r.L > 0).length;
+  const anim = !flowDrawn; flowDrawn = true;
+  box.innerHTML = `<div class="tw-legend"><span><i class="up"></i>線在虛線上方＝比平常熱</span><span><i class="down"></i>下方＝比平常冷</span><span><i class="recent"></i>最近 5 天</span>
+      <span class="faint">${rows.length} 個產業中，${hot} 個高於平常水位</span></div>
+    <div class="tw-grid${anim ? " tw-anim" : ""}">${rows.map((r, k) => tideCard(r, dates, k)).join("")}</div>
+    <div class="faint chips-foot">曲線＝5 日平均成交比重 · 虛線＝${N} 日平均（平常水位）· 右上角＝現在比平常多或少幾 % · 只列平常比重 ${TIDE_MIN_SHARE}% 以上的產業</div>`;
+  $("#flowStreamSub").textContent = `每個產業的資金水位，跟它自己的平常比 · 依潮位由高到低 · ${md(dates.at(-1))}`;
+  // 滑過小圖：顯示那一天的 5 日平均比重
+  $$(".tw-card", box).forEach((card) => {
+    const r = rows[+card.dataset.k], svg = $(".tw-svg", card), cur = $(".tw-cur", svg);
+    const idx = r.m5.map((v, i) => (v == null ? null : i)).filter((i) => i != null);
+    svg.addEventListener("mousemove", (e) => {
+      const b = svg.getBoundingClientRect(), j = Math.max(0, Math.min(idx.length - 1, Math.round(((e.clientX - b.left) / b.width) * (idx.length - 1))));
+      const x = (j / Math.max(idx.length - 1, 1)) * 240;
+      cur.setAttribute("x1", x); cur.setAttribute("x2", x); cur.style.opacity = 1;
+      const v = r.m5[idx[j]], l = v / r.base - 1;
+      showTip(`<div class="tt-title">${esc(r.name)} · ${md(dates[idx[j]])}</div>
+        <div class="tt-row"><span>5 日平均比重</span><b>${fmt(v, 2)}%</b></div>
+        <div class="tt-row"><span>平常</span><b>${fmt(r.base, 2)}%</b></div>
+        <div class="tt-row"><span>潮位</span><b class="${dirOf(l)}">${l >= 0 ? "+" : "−"}${fmt(Math.abs(l) * 100, 0)}%</b></div>`, e.clientX, e.clientY);
+    });
+    svg.addEventListener("mouseleave", () => { cur.style.opacity = 0; hideTip(); });
   });
 }
 
-// ---------- 漲潮・退潮 ----------
+// ---------- 湧入・流出 ----------
 function flowSpark(vals, cls) {
   const w = 84, h = 26, lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
   const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w, h - 3 - ((v - lo) / span) * (h - 6)]);
@@ -4775,8 +4770,8 @@ function renderFlowShift() {
       <span class="fs-val"><b>${r.d > 0 ? "+" : "−"}${fmt(Math.abs(r.d), 2)}</b> pp<small>${fmt(r.before, 1)}% → ${fmt(r.recent, 1)}%</small></span>
     </button>`;
   box.innerHTML = `<div class="fs-cols">
-    <div class="fs-col"><div class="fs-head up">▲ 資金漲潮<span>比重變大</span></div>${up.map((r) => item(r, "up")).join("") || '<div class="faint">沒有</div>'}</div>
-    <div class="fs-col"><div class="fs-head down">▼ 資金退潮<span>比重變小</span></div>${down.map((r) => item(r, "down")).join("") || '<div class="faint">沒有</div>'}</div>
+    <div class="fs-col"><div class="fs-head up">▲ 資金湧入<span>比重變大</span></div>${up.map((r) => item(r, "up")).join("") || '<div class="faint">沒有</div>'}</div>
+    <div class="fs-col"><div class="fs-head down">▼ 資金流出<span>比重變小</span></div>${down.map((r) => item(r, "down")).join("") || '<div class="faint">沒有</div>'}</div>
   </div><div class="faint chips-foot">pp＝百分點。例：比重從 5.0% 變成 6.2%＝+1.2 pp。曲線是近 25 天的比重。</div>`;
 }
 
@@ -4806,21 +4801,13 @@ function renderFlowInst() {
   $("#flowInstSub").textContent = `每格是一天的${whoLabel}買賣超金額，紅＝買進、綠＝賣出 · 點產業看成分股`;
 }
 
-$("#flowMode").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-v]"); if (!b) return;
-  flowUI.mode = b.dataset.v; $$("#flowMode button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderFlowStream();
-});
-$("#flowRange").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-v]"); if (!b) return;
-  flowUI.range = +b.dataset.v; $$("#flowRange button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderFlowStream();
-});
 $("#flowWho").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]"); if (!b) return;
   flowUI.who = b.dataset.v; $$("#flowWho button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderFlowInst();
 });
 ["flowStreamBody", "flowShiftBody", "flowInstBody"].forEach((id) => $(`#${id}`).addEventListener("click", (e) => {
-  const t = e.target.closest("[data-ind], .fl-key[data-name]");
-  if (t && !isEditing()) { hideTip(); openIndustry(t.dataset.ind || t.dataset.name); }
+  const t = e.target.closest("[data-ind]");
+  if (t && !isEditing()) { hideTip(); openIndustry(t.dataset.ind); }
 }));
 $("#flowInstBody").addEventListener("mousemove", (e) => {
   const c = e.target.closest(".fi-cell");
@@ -4832,111 +4819,409 @@ new ResizeObserver(() => { if (flowRendered && !$("#flowStreamBody").closest(".p
 // ==========================================================================
 // 模組說明：自家設計的圖表在標題旁加一顆「?」，桌機滑過、手機點一下就看得到怎麼看
 // ==========================================================================
+// rows＝怎麼看；calc＝怎麼算（有計算數字的模組都寫清楚公式與資料範圍）
 const HELP = {
+  // ---------- 市場總覽 ----------
+  pulse: { t: "怎麼看市場脈搏？", rows: [
+    "大數字是加權指數今天的收盤，旁邊是漲跌點數與漲跌幅",
+    "下方曲線是近 3 個月（約 63 個交易日）每天的收盤"],
+    calc: [
+    "漲跌幅＝今天收盤 ÷ 前一個交易日收盤 − 1",
+    "近 3 個月＝今天收盤 ÷ 63 個交易日前的收盤 − 1",
+    "近一年＝今天收盤 ÷ 248 個交易日前的收盤 − 1",
+    "一年區間＝近 248 個交易日的最低價～最高價"] },
+  stValue: { t: "全市場成交值怎麼算？", rows: [
+    "今天上市＋上櫃一共成交了多少錢，越大代表市場越熱絡"],
+    calc: [
+    "全市場＝上市成交金額＋上櫃成交金額（交易所公布，上市含 ETF、權證）",
+    "上市較前日＝今天上市成交值 ÷ 前一個交易日 − 1",
+    "前十大集中度＝成交值前 10 名（普通股與 ETF）÷ 全部普通股與 ETF 的成交值；越高代表錢越集中在少數股票"] },
+  stBreadth: { t: "市場寬度怎麼算？", rows: [
+    "看今天是「多數股票一起漲」還是「只有少數權值股在撐」"],
+    calc: [
+    "只算今天有成交的上市＋上櫃普通股，不含 ETF",
+    "漲跌幅＝（收盤 − 前一天收盤）÷ 前一天收盤；除權息當天改用除權息參考價",
+    "上漲、下跌、平盤＝漲跌幅大於、小於、等於 0 的檔數；長條比例＝各自 ÷ 總檔數",
+    "漲停、跌停＝證交所與櫃買中心公布的家數"] },
+  stInst: { t: "上市三大法人怎麼算？", rows: [
+    "證交所公布的上市市場買賣超金額，是官方數字，不是估算"],
+    calc: [
+    "外資＝外資及陸資＋外資自營商",
+    "自營商＝自行買賣＋避險",
+    "合計＝三者加總；單位：億元"] },
+  stMargin: { t: "融資餘額怎麼算？", rows: [
+    "散戶借錢買股票的總金額，增加代表散戶槓桿變重"],
+    calc: [
+    "融資餘額＝證交所公布的上市融資金額（億元）",
+    "變化＝今天餘額 − 前一個交易日餘額",
+    "融券＝上市融券餘額（張），右邊是比前一天增減的張數"] },
   radar: { t: "怎麼看法人潮汐雷達？", rows: [
     "每個扇區是一個產業（成交值前 16 大）",
     "中間的柱子是三大法人買賣超：往外長＝買超、往內縮＝賣超",
-    "外環顏色是產業的成交值加權漲跌幅，紅漲綠跌",
-    "點扇區可以看這個產業的成分股",
-    "法人金額＝個股買賣超股數 × 收盤價（估算）"] },
+    "外環顏色是產業漲跌幅，紅漲綠跌",
+    "點扇區可以看這個產業的成分股"],
+    calc: [
+    "產業漲跌幅＝成分股漲跌幅依成交值加權平均",
+    "法人金額＝個股買賣超股數 × 收盤價，再加總成產業（估算）"] },
+  kline: { t: "怎麼看加權指數 K 線？", rows: [
+    "紅 K＝收盤比開盤高、綠 K＝比開盤低；四條線是 5／10／20／60 日均線",
+    "下方副圖可以切換 KD、RSI、MACD",
+    "滾輪縮放、拖曳平移；滑過看每天的數字"],
+    calc: [
+    "均線 MA n＝最近 n 個交易日收盤的平均",
+    "KD(9,3,3)：RSV＝（收盤 − 9 日最低）÷（9 日最高 − 9 日最低）× 100；K＝前一天 K × 2/3 ＋ RSV × 1/3；D＝前一天 D × 2/3 ＋ K × 1/3",
+    "RSI 6／12：最近 n 天的平均漲幅 ÷（平均漲幅＋平均跌幅）× 100，用威爾德平滑",
+    "MACD(12,26,9)：DIF＝12 日 EMA − 26 日 EMA；MACD＝DIF 的 9 日 EMA；OSC＝DIF − MACD",
+    "量＝當天成交金額（億元）"] },
+  dist: { t: "怎麼看漲跌分布？", rows: [
+    "每根柱子是一個漲跌幅區間有幾檔股票",
+    "柱子集中在右邊＝普漲，集中在左邊＝普跌；兩邊都高＝多空分歧"],
+    calc: [
+    "只算今天有成交的上市＋上櫃普通股，不含 ETF",
+    "區間：跌停、−5% 以下、−5%～−2%、−2%～0、平盤、0～2%、2%～5%、5% 以上（未漲停）、漲停",
+    "漲跌停：用前一天收盤（或除權息參考價）算出漲跌停價，收盤碰到就算",
+    "滑過看百分比＝該區間檔數 ÷ 總檔數"] },
+  inst: { t: "怎麼看三大法人？", rows: [
+    "長條往右＝買超、往左＝賣超，長度依金額比例"],
+    calc: [
+    "證交所公布的上市買賣超金額（官方數字）",
+    "外資＝外資及陸資＋外資自營商；自營商＝自行買賣＋避險",
+    "合計＝三者加總；單位：億元"] },
+  watch: { t: "怎麼看我的自選股？", rows: [
+    "在排行、搜尋或個股頁點 ☆，就會加進來；存在這台裝置的瀏覽器"],
+    calc: [
+    "平均漲跌＝自選股漲跌幅的簡單平均（每檔權重一樣）",
+    "外資、投信金額＝今天買賣超股數 × 收盤價（估算，億元）；外資合計＝全部自選股相加",
+    "今日最強＝漲跌幅最高的那一檔"] },
+  heat: { t: "怎麼看產業熱力圖？", rows: [
+    "每個方塊是一個產業：方塊越大＝成交值越大，紅漲綠跌、顏色越深漲跌越大",
+    "切到表格可以看更多數字；點產業看成分股"],
+    calc: [
+    "只算上市＋上櫃普通股，不含 ETF、管理股票、存託憑證",
+    "產業漲跌幅＝成分股漲跌幅依成交值加權平均",
+    "成交占比＝產業成交值 ÷ 全部普通股成交值",
+    "占比變化＝今天占比 − 前一個交易日占比（百分點）",
+    "顏色深淺：漲跌幅 0.3%、1%、2%、3% 為分級點"] },
+  exdiv: { t: "怎麼看近期除權息？", rows: [
+    "今天起即將除權息的股票與 ETF，依日期排序",
+    "息＝配現金、權＝配股票、權息＝兩者都有"],
+    calc: [
+    "股利＝每股現金股利（元）",
+    "配股＝每 1 張（1,000 股）可以配到幾股",
+    "殖利率＝本次每股現金股利 ÷ 最新收盤價（只算這一次，不是全年）",
+    "資料來源：證交所、櫃買中心的除權除息預告"] },
+  movers: { t: "怎麼看個股排行？", rows: [
+    "切換分頁看不同排行，各列前 20 名；點欄位標題可以重新排序，點一列看個股"],
+    calc: [
+    "只算今天有成交的普通股，不含 ETF",
+    "漲幅、跌幅相同時，成交值大的排前面",
+    "外資、投信金額＝買賣超股數 × 收盤價（估算，億元）"] },
   nightTx: { t: "怎麼看夜盤台指期？", rows: [
     "期交所 15:00～隔天 05:00 的盤後交易，算在下一個交易日",
-    "大數字是近月台指期夜盤收盤，漲跌是對前一天的結算價",
-    "下方小圖：藍紫柱＝夜盤比前一天日盤收盤漲跌多少（潮差），橘柱＝隔天日盤實際漲跌",
-    "兩根同方向＝夜盤有先反映，可以拿來參考隔天開盤，但不保證"] },
+    "下方小圖：藍紫柱＝夜盤潮差，橘柱＝隔天日盤實際漲跌",
+    "兩根同方向＝夜盤有先反映，可以拿來參考隔天開盤，但不保證"],
+    calc: [
+    "大數字＝近月台指期夜盤收盤；漲跌＝對前一天的結算價",
+    "潮差＝夜盤收盤 − 前一個交易日日盤收盤",
+    "隔天日盤漲跌＝隔天日盤收盤 − 同一個前一天日盤收盤（兩根用同一個基準，才比得起來）",
+    "方向一致次數＝潮差與隔天日盤漲跌同號的次數"] },
+
+  // ---------- 產業資金流 ----------
+  flowStream: { t: "怎麼看潮位？", rows: [
+    "每張小卡是一個產業，曲線是它近 60 天的資金比重，虛線是它自己的「平常水位」",
+    "曲線在虛線上方（紅）＝錢比平常多，下方（綠）＝比平常少",
+    "右上角＝現在比平常多或少幾 %；左邊是最近 5 天的狀態：",
+    "↑ 升溫中＝比平常熱、還在升；↘ 開始降溫＝比平常熱、但開始下降",
+    "↗ 開始回暖＝比平常冷、但開始回升；↓ 持續降溫＝比平常冷、還在下降",
+    "每個產業只跟自己比，小產業的錢突然湧進來一樣看得到",
+    "依潮位由高到低排；滑過看每天的數字，點卡片看成分股"],
+    calc: [
+    "比重＝產業成交值 ÷ 全部普通股成交值（成交值＝收盤價 × 成交量，估算）",
+    "曲線＝5 日平均比重，去掉單日的雜訊",
+    "平常水位＝近 60 個交易日比重的平均",
+    "潮位＝近 5 日平均比重 ÷ 平常水位 − 1",
+    "熱或冷＝潮位是正還是負；升或降＝今天的潮位比 5 個交易日前高還是低；差距不到 3 個百分點算持平",
+    "只列平常比重 0.4% 以上的產業，太小的產業比重跳動太大"] },
+  flowShift: { t: "怎麼看湧入・流出？", rows: [
+    "資金湧入＝比重變大的產業，代表錢正在移過去；流出則相反",
+    "小曲線是近 25 天的比重，一路往上爬＝不是一天的偶然"],
+    calc: [
+    "比重＝產業成交值 ÷ 全部普通股成交值",
+    "變化＝近 5 日平均比重 − 之前 20 日平均比重（百分點 pp）",
+    "例：5.0% → 6.2% 是 +1.2 pp",
+    "只列比重 0.3% 以上的產業"] },
+  flowInst: { t: "怎麼看法人潮汐表？", rows: [
+    "每一列是一個產業，每一格是一天的法人買賣超金額",
+    "紅＝買進、綠＝賣出，顏色越深金額越大；一整排同色＝持續布局或撤出",
+    "切換外資、投信，看兩邊是不是同一個方向"],
+    calc: [
+    "每格＝產業內每檔股票當天買賣超股數 × 當天收盤價，再加總（估算，億元）",
+    "顏色以全部格子金額的第 95 百分位當最深色，避免一格特大值讓其他格都變淡",
+    "列出 20 日合計（絕對值）最大的 14 個產業"] },
+
+  // ---------- 法人動向 ----------
   futOI: { t: "怎麼看期貨籌碼？", rows: [
-    "淨未平倉＝多單減空單的口數；外資的台指期淨部位常被當成大方向的參考",
+    "外資的台指期淨部位常被當成大方向的參考",
     "看「變化」比看絕對值重要：空單突然大增、或空單回補，比較有訊號意義",
-    "小台散戶多空比：散戶偏多過頭時常是反指標（推估值，不是真的散戶統計）",
-    "P/C 比＝賣權 ÷ 買權；未平倉 P/C 高常解讀成下檔支撐較強"] },
-  jnKpis: { t: "怎麼看交易成績單？", rows: [
-    "只算已經賣出的部分；賣出時依「先進先出」扣掉最早買進的那幾筆",
-    "勝率＝賺錢的賣出筆數 ÷ 全部賣出筆數",
-    "盈虧比＝平均每筆賺的 ÷ 平均每筆賠的；大於 1 代表賺的時候賺得比賠的時候多",
-    "照計畫比例：賣出時有填「有沒有照計畫」的那幾筆裡，照計畫的占多少",
-    "手續費與證交稅依「費用設定」扣除，可以在我的持股或交易日誌右上角調整"] },
-  jnReview: { t: "怎麼用潮汐復盤？", rows: [
-    "把賣出的成績依「有沒有照計畫」「買進時的策略標籤」「賣出原因」分組比較",
-    "例：照計畫的勝率明顯比較高，就代表守紀律對你有用",
-    "例：「題材消息」標籤一直賠，可能代表這種做法不適合你",
-    "買進時標策略、賣出時填原因，記得越多，復盤越準"] },
-  stkKline: { t: "怎麼看個股 K 線？", rows: [
-    "紅 K＝收盤比開盤高、綠 K＝比開盤低；黃、紫、藍線是 5／20／60 日均線",
-    "「息／權」小標＝除權息日；這裡是原始價格，所以那天會有往下的缺口，不是真的大跌",
-    "下方副圖可切換：成交量、KD、MACD、RSI、法人買賣超（藍紫＝外資、青＝投信）、融資餘額",
-    "分價量：右側橫條＝這段期間在各價位累積的成交量，最長那條是最大量價位，常被當成支撐或壓力（現價下方偏青、上方偏橘）",
-    "滾輪縮放、拖曳平移、雙擊還原；滑過看每天的數字"] },
+    "小台散戶多空比：散戶偏多過頭時常是反指標",
+    "P/C 比高常解讀成下檔支撐較強"],
+    calc: [
+    "淨未平倉＝多方未平倉口數 − 空方未平倉口數（期交所公布的三大法人台指期）",
+    "比前一天＝今天淨未平倉 − 前一個交易日",
+    "散戶多空比＝−（三大法人小台淨未平倉）÷ 小台全市場未平倉 × 100%；把法人以外的都當成散戶，是推估值",
+    "P/C 比＝賣權 ÷ 買權 × 100%，分成未平倉與成交量兩種"] },
   instStreak: { t: "怎麼看籌碼條碼？", rows: [
     "每一列是一檔股票，右邊 20 根細條是近 20 個交易日",
     "紅條＝那天法人買超、綠條＝賣超，顏色越深張數越多",
-    "「連續」＝從今天往回算，連續買（或賣）了幾天",
-    "一整排紅色＝法人持續布局；只列連續 2 天以上"] },
+    "一整排紅色＝法人持續布局"],
+    calc: [
+    "連續＝從最新一天往回數，連續買超（或賣超）的天數；某天剛好 0 張就中斷",
+    "只列連續 2 天以上，依連續天數、再依 20 日金額排序",
+    "20 日累計＝近 20 日買賣超張數合計 × 1,000 股 × 最新收盤（估算，億元）"] },
+  instTrend: { t: "怎麼看三大法人 20 日走勢？", rows: [
+    "每根柱子是一天：往上＝買超、往下＝賣超，三種顏色是外資、投信、自營商",
+    "圓點是三大法人合計"],
+    calc: [
+    "證交所公布的上市買賣超金額（官方數字，億元）",
+    "下方數字＝各法人近 20 個交易日買賣超相加"] },
   instFlow: { t: "怎麼看雙潮匯流？", rows: [
     "每個圓點是一檔股票：往右＝外資買越多、往上＝投信買越多",
-    "圓點越大＝今天成交值越大",
     "右上角「雙潮匯流」＝外資、投信同時買超，籌碼最一致",
     "左下角「雙潮退潮」＝兩邊同時賣；另外兩角＝看法分歧",
-    "可切換今日、近 5 日、近 20 日；點圓點看個股"] },
+    "可切換今日、近 5 日、近 20 日；點圓點看個股"],
+    calc: [
+    "今日金額＝今天買賣超張數 × 1,000 股 × 收盤價（估算，億元）",
+    "近 5／20 日＝累計張數 × 1,000 股 × 最新收盤",
+    "兩軸是對數刻度：小金額也看得到，大金額不會把其他點擠成一團",
+    "圓點大小＝今日成交值；只畫金額最大的 280 檔，四個角落的檔數則是全部股票"] },
+  instRank: { t: "怎麼看法人累計排行？", rows: [
+    "近 5 或 20 個交易日，外資或投信累計買最多（或賣最多）的股票"],
+    calc: [
+    "累計張數＝期間內每天買賣超張數相加",
+    "金額＝累計張數 × 1,000 股 × 最新收盤（估算，億元），依金額排序",
+    "連續＝從最新一天往回數連續同方向的天數"] },
+
+  // ---------- 融資融券 ----------
+  mgOverview: { t: "怎麼看資券總覽？", rows: [
+    "上半部是融資餘額走勢，下半部是融券餘額",
+    "融資一路增加＝散戶越借越多；融券增加＝放空的人變多"],
+    calc: [
+    "融資餘額（億元）、融券餘額（張）都是上市＋上櫃合計",
+    "較前日＝今天 − 前一個交易日；20 日融資變化＝今天 − 第一天",
+    "增／減家數＝今天融資餘額比前一天多（少）的股票檔數"] },
   thermo: { t: "怎麼看散戶溫度計？", rows: [
-    "每支溫度計是一檔股票，溫度＝融資使用率（融資餘額 ÷ 融資限額）",
-    "溫度越高＝散戶借錢買得越多，籌碼越不穩，下跌時容易出現斷頭賣壓",
-    "60% 以上會變紅發熱",
-    "「融資暴增」＝今天融資增加比例最高的股票"] },
+    "每支溫度計是一檔股票，溫度越高＝散戶借錢買得越多，籌碼越不穩",
+    "下跌時容易出現斷頭賣壓；60% 以上會變紅發熱"],
+    calc: [
+    "溫度＝融資使用率＝融資餘額 ÷ 融資限額",
+    "融資暴增＝今天融資增加張數 ÷ 前一天融資餘額",
+    "使用率排行只列融資 300 張以上；暴增排行只列前一天融資 300 張以上，避免冷門股亂跳"] },
+  mgRank: { t: "怎麼看融資增減排行？", rows: [
+    "今天融資增加（或減少）最多的股票"],
+    calc: [
+    "增減＝今天融資餘額 − 前一個交易日（張）",
+    "增減比＝增減 ÷ 前一天融資餘額；前一天是 0 就顯示「新增」"] },
+  shortRank: { t: "怎麼看融券增減排行？", rows: [
+    "今天融券增加（或減少）最多的股票；融券增加＝放空的人變多"],
+    calc: [
+    "增減＝今天融券餘額 − 前一個交易日（張）",
+    "券資比＝融券餘額 ÷ 融資餘額"] },
   ssrRank: { t: "什麼是券資比？", rows: [
-    "券資比＝融券餘額 ÷ 融資餘額",
     "越高＝放空的人相對越多",
     "空單之後要買回來回補，股價上漲時可能出現「軋空」，漲得更急",
-    "但也可能代表很多人看壞，要搭配股價走勢看"] },
+    "但也可能代表很多人看壞，要搭配股價走勢看"],
+    calc: [
+    "券資比＝融券餘額 ÷ 融資餘額 × 100%",
+    "只列融資 500 張以上、而且有融券的股票"] },
+
+  // ---------- 大戶持股 ----------
   hdPulse: { t: "怎麼看本週大戶動態？", rows: [
     "整個市場這一週的籌碼體檢（集保每週公布一次）",
-    "看大戶比例增加和減少的股票各有幾檔、股東人數往哪邊走",
-    "大戶變多、股東人數變少＝籌碼從散戶流向大戶，通常比較穩"] },
+    "大戶變多、股東人數變少＝籌碼從散戶流向大戶，通常比較穩"],
+    calc: [
+    "千張大戶平均持股＝每檔普通股千張大戶比例的簡單平均",
+    "大戶比例增／減＝千張大戶比例比上週高（低）的檔數",
+    "籌碼集中股＝千張大戶比例增加、而且股東人數減少的檔數",
+    "全市場股東人次＝每檔股東人數相加；同一個人持有多檔會重複算"] },
   tide: { t: "怎麼看大戶潮位？", rows: [
-    "每個水箱是一檔股票，水位＝千張大戶（持有 1,000 張以上）合計的持股比例",
-    "「漲潮」＝本週大戶比例增加最多，「退潮」＝減少最多，「最集中」＝比例最高",
-    "大戶比例上升常代表籌碼往大戶集中",
+    "每個水箱是一檔股票，水位＝千張大戶合計的持股比例；虛線是上週的水位",
+    "「漲潮」＝本週大戶比例增加最多，「退潮」＝減少最多，「最集中」＝比例最高"],
+    calc: [
+    "千張大戶比例＝持股 1,000 張以上的股東合計股數 ÷ 集保總股數",
+    "週變化＝本週比例 − 上週比例（百分點）",
     "只列股東 1,000 人以上的股票，避免冷門股的比例亂跳"] },
   concRank: { t: "怎麼看籌碼集中排行？", rows: [
-    "同時符合兩件事的股票：千張大戶比例增加、股東人數減少",
-    "代表股票從很多散戶手上，集中到少數大戶手上",
-    "依大戶增加幅度排序，只列股東 500 人以上"] },
+    "股票從很多散戶手上，集中到少數大戶手上"],
+    calc: [
+    "條件：千張大戶比例比上週增加，而且股東人數比上週減少",
+    "依大戶比例增加的百分點排序；只列股東 500 人以上",
+    "散戶比例＝持股 50 張以下的股東合計股數 ÷ 集保總股數"] },
+  holdersRank: { t: "怎麼看股東人數變化？", rows: [
+    "股東人數減少＝股票集中到比較少人手上；增加＝散戶進場、籌碼變分散"],
+    calc: [
+    "變化率＝（本週股東人數 − 上週）÷ 上週",
+    "依變化率排序；只列股東 500 人以上"] },
+
+  // ---------- 規則選股 ----------
   scrBuilder: { t: "怎麼用規則選股？", rows: [
     "每一條條件＝欄位＋比較方式＋數值，所有條件都要符合",
     "上方範本可以一鍵套用，再自己增減條件",
     "可以把組好的條件存成自己的策略，下次直接用",
-    "預設只篩普通股，勾「包含 ETF」會把 ETF 一起算進來",
-    "法人集中度、周轉率等是本站的計算方式，滑過條件看定義"] },
+    "預設只篩普通股，勾「包含 ETF」會把 ETF 一起算進來"],
+    calc: [
+    "本站自己算的欄位（例如法人集中度、周轉率、潮位），選了之後條件下方會出現算法",
+    "法人金額都是買賣超股數 × 收盤價的估算值"] },
   scrFunnel: { t: "怎麼看潮汐篩網？", rows: [
     "從全部股票開始，每加一道條件，水位就往下降一層",
-    "每一層的數字＝通過到這一步還剩幾檔",
-    "某一層一下子掉很多＝那個條件最嚴格，想多看幾檔可以先放寬它"] },
-  flowStream: { t: "怎麼看資金潮流？", rows: [
-    "橫軸是日期，每一種顏色是一個產業",
-    "顏色帶越厚＝那天花在這個產業的錢越多；整條潮水越粗＝全市場越熱絡",
-    "某條顏色帶越來越粗＝資金湧入，越來越細＝資金離開",
-    "切到「比重」：每天固定 100%，只看資金的分配有沒有轉移",
-    "滑過看當天各產業金額，點顏色帶看成分股"] },
-  flowShift: { t: "怎麼看漲潮・退潮？", rows: [
-    "用近 5 天的成交比重，對照之前 20 天的平均",
-    "資金漲潮＝比重變大的產業，代表錢正在移過去；退潮則相反",
-    "pp＝百分點，例：5.0% → 6.2% 是 +1.2 pp",
-    "小曲線是近 25 天的比重，一路往上爬＝不是一天的偶然"] },
-  flowInst: { t: "怎麼看法人潮汐表？", rows: [
-    "每一列是一個產業，每一格是一天的法人買賣超金額",
-    "紅＝買進、綠＝賣出，顏色越深金額越大",
-    "一整排紅色＝法人持續布局，一整排綠色＝持續撤出",
-    "切換外資、投信，看兩邊是不是同一個方向",
-    "金額以買賣超股數 × 當天收盤價估算"] },
+    "某一層一下子掉很多＝那個條件最嚴格，想多看幾檔可以先放寬它"],
+    calc: [
+    "每一層的數字＝依序套用到這一條為止，還剩幾檔"] },
+  scrResults: { t: "怎麼看選股結果？", rows: [
+    "列出符合全部條件的股票，條件用到的欄位會自動加到表格裡",
+    "點欄位標題排序、點一列看個股；可以匯出 CSV"],
+    calc: [
+    "所有數字都是最新一個交易日盤後的資料；大戶持股是最近一週的集保資料"] },
+
+  // ---------- 個股頁 ----------
+  stkKline: { t: "怎麼看個股 K 線？", rows: [
+    "紅 K＝收盤比開盤高、綠 K＝比開盤低；黃、紫、藍線是 5／20／60 日均線",
+    "「息／權」小標＝除權息日；這裡是原始價格，所以那天會有往下的缺口，不是真的大跌",
+    "分價量：右側橫條是各價位累積的成交量，最長那條常被當成支撐或壓力（現價下方偏青、上方偏橘）",
+    "滾輪縮放、拖曳平移、雙擊還原；滑過看每天的數字"],
+    calc: [
+    "均線 MA n＝最近 n 個交易日收盤的平均",
+    "KD(9,3,3)：RSV＝（收盤 − 9 日最低）÷（9 日最高 − 9 日最低）× 100；K＝前一天 K × 2/3 ＋ RSV × 1/3；D＝前一天 D × 2/3 ＋ K × 1/3",
+    "MACD(12,26,9)：DIF＝12 日 EMA − 26 日 EMA；DEA＝DIF 的 9 日 EMA；柱子＝DIF − DEA",
+    "RSI(14)：最近 14 天的平均漲幅 ÷（平均漲幅＋平均跌幅）× 100，用威爾德平滑",
+    "法人副圖：藍紫＝外資、青＝投信的每日買賣超；融資副圖＝每日融資餘額",
+    "分價量：把畫面上這段期間每天的成交量，平均分到當天最高～最低之間的價位格子，再全部相加"] },
+  stkInfo: { t: "怎麼看行情重點？", rows: [
+    "這檔股票今天的量價，以及跟市場、產業比起來的位置"],
+    calc: [
+    "均量倍數＝今天成交量 ÷ 前 20 個交易日的平均量（不含今天）",
+    "成交值排名＝在全部普通股裡的名次（ETF 則是在 ETF 裡排）",
+    "本益比、殖利率、淨值比＝交易所公布的數字",
+    "產業漲跌＝同產業成分股漲跌幅依成交值加權平均",
+    "區間漲跌＝今天收盤 ÷ n 個交易日前的收盤 − 1；原始價格，未還原除權息",
+    "最高、最低＝本站收集到的這段期間"] },
+  stkFund: { t: "怎麼看營收與獲利？", rows: [
+    "柱子是近 13 個月的月營收，第一根是去年同月，方便比較",
+    "表格是近 5 季的單季 EPS 與三率；金融業沒有毛利率、營益率"],
+    calc: [
+    "年增＝本月營收 ÷ 去年同月 − 1；月增＝本月 ÷ 上月 − 1",
+    "累計年增＝今年 1 月到本月合計 ÷ 去年同期合計 − 1",
+    "創 12 個月新高＝本月營收是近 12 個月裡最高",
+    "單季＝本季累計數 − 上一季累計數（財報是累計公布的）",
+    "毛利率＝毛利 ÷ 營收；營益率＝營業利益 ÷ 營收；淨利率＝歸屬母公司淨利 ÷ 營收",
+    "近四季 EPS＝最近 4 季單季 EPS 相加；EPS 年增＝本季 ÷ 去年同季 − 1（去年同季要大於 0）",
+    "三率三升＝毛利率、營益率、淨利率都比上一季高"] },
+  stkChips: { t: "怎麼看法人籌碼？", rows: [
+    "上方是外資、投信近 20 天的籌碼條碼：紅＝買超、綠＝賣超",
+    "下方表格是最近 10 天每天的買賣超張數"],
+    calc: [
+    "連續＝從最新一天往回數，連續買超（或賣超）的天數",
+    "5 日、20 日金額＝累計買賣超張數 × 1,000 股 × 最新收盤（估算，億元）",
+    "張數＝交易所公布的買賣超股數 ÷ 1,000"] },
+  stkMargin: { t: "怎麼看融資融券？", rows: [
+    "溫度計就是散戶溫度：越高代表散戶借錢買得越多"],
+    calc: [
+    "增減＝今天餘額 − 前一個交易日（張）",
+    "券資比＝融券餘額 ÷ 融資餘額",
+    "融資使用率＝融資餘額 ÷ 融資限額"] },
+  stkHolders: { t: "怎麼看大戶持股？", rows: [
+    "集保每週公布的股權分散表：每一列是一個持股級距",
+    "長條＝這個級距的人合計持有多少比例，右邊是人數"],
+    calc: [
+    "各級距比例＝該級距合計股數 ÷ 集保總股數",
+    "千張大戶＝持股 1,000 張以上；400 張以上＝持股 400 張以上的級距合計；散戶＝50 張以下",
+    "變化＝本週 − 上週（比例是百分點，人數是人）"] },
+  stkScreens: { t: "怎麼看符合的選股條件？", rows: [
+    "用選股頁的範本和你存的策略，逐條檢查這檔股票",
+    "✓＝符合、✗＝不符合，下面小字是目前的數值"],
+    calc: [
+    "右上角 3 / 5＝這組條件裡符合了幾條；全部符合才算「符合」"] },
+
+  // ---------- 我的持股 ----------
+  pfMv: { t: "持股市值怎麼算？", rows: [
+    "依最新收盤價計算你還持有的部位"],
+    calc: [
+    "持股市值＝每檔收盤價 × 持有股數，再相加",
+    "投入成本＝還持有的那幾筆買進：價格 × 股數＋分攤的買進手續費"] },
+  pfPnl: { t: "未實現損益怎麼算？", rows: [
+    "如果今天用收盤價全部賣掉，大約會賺賠多少"],
+    calc: [
+    "未實現損益＝市值 − 預估賣出手續費 − 預估證交稅 − 投入成本",
+    "報酬率＝未實現損益 ÷ 投入成本",
+    "手續費與稅率依「費用設定」；已實現損益是已經賣出的部分，依先進先出計算"] },
+  pfDay: { t: "今日損益怎麼算？", rows: [
+    "持股今天一天的漲跌，換算成金額"],
+    calc: [
+    "今日損益＝每檔今天的漲跌價 × 持有股數，再相加",
+    "百分比＝今日損益 ÷ 昨天收盤時的市值（今天市值 − 今日損益）"] },
   pfCalendar: { t: "怎麼看潮汐日曆？", rows: [
     "每一格是一天的持股損益：紅＝賺、綠＝賠，顏色越深金額越大",
-    "最右邊一欄是那一週的合計",
-    "本月賺最多的那天標「大潮」，賠最多的那天標「退潮」",
-    "可以切換月份，看每個月的起伏"] },
+    "最右邊一欄是那一週的合計；本月賺最多的那天標「大潮」，賠最多的標「退潮」"],
+    calc: [
+    "當天損益＝今天收盤市值＋當天賣出所得 − 當天買進金額 − 前一天收盤市值",
+    "買進金額含手續費，賣出所得已扣手續費與證交稅",
+    "當天報酬率＝當天損益 ÷（前一天市值＋當天買進金額）",
+    "週、月的報酬率＝每天報酬率連乘，所以中途加碼不會被當成獲利",
+    "原始價格未還原除權息，除息日的損益不含股利"] },
   pfCurve: { t: "怎麼看資產與報酬？", rows: [
-    "報酬率：用時間加權法計算（像基金淨值），中途加碼、減碼不會讓報酬率失真",
-    "同一段時間對照加權指數，看自己有沒有贏大盤",
-    "資產走勢：持股市值和投入成本的變化",
-    "累計損益：未實現損益每天的變化"] },
+    "報酬率：對照同一段時間的加權指數，看自己有沒有贏大盤",
+    "資產走勢：持股市值和投入成本的變化；累計損益：未實現損益每天的變化"],
+    calc: [
+    "我的報酬率＝時間加權：每天報酬率（算法同潮汐日曆）連乘起來，像基金淨值",
+    "加權指數＝從你第一天有持股的前一個交易日收盤起算",
+    "投入成本＝還持有部位的買進金額（含手續費）",
+    "這裡的未實現損益＝市值 − 投入成本，沒有扣預估的賣出費用"] },
+  pfAlloc: { t: "怎麼看資產配置？", rows: [
+    "看錢是不是太集中在某個產業或某一檔"],
+    calc: [
+    "產業占比＝該產業持股市值 ÷ 總市值；超過 5 個產業時，第 5 名以後合併成「其他」",
+    "個股占比＝該檔市值 ÷ 總市值，列出前 8 檔"] },
+  pfNotes: { t: "怎麼看持股動態？", rows: [
+    "把今天跟你持股有關的事整理出來，是事實不是建議"],
+    calc: [
+    "外資：買賣超金額 0.5 億以上的前 3 檔；投信：0.3 億以上的前 2 檔（股數 × 收盤估算）",
+    "成本：現價低於均價最多的前 3 檔",
+    "股利：下一次除息預計可領＝除息日前一天持有的股數 × 每股現金股利",
+    "集中度：最大產業占總市值 60% 以上時提醒",
+    "另外也會列出漲跌停、處置股、注意股與該補登的配股"] },
+  pfTable: { t: "怎麼看持股明細？", rows: [
+    "每檔持股一列；點欄位標題排序，點一列管理買賣紀錄"],
+    calc: [
+    "均價＝投入成本 ÷ 持有股數（成本含買進手續費）",
+    "未實現損益＝市值 − 預估賣出手續費 − 預估證交稅 − 投入成本；報酬率＝÷ 投入成本",
+    "現金股利＝每次除息日前一天持有的股數 × 每股現金股利（稅前，近 3 年）",
+    "占比＝該檔市值 ÷ 總市值",
+    "外資、投信＝今天買賣超股數 × 收盤價（估算，億元）"] },
+
+  // ---------- 交易日誌 ----------
+  jnKpis: { t: "怎麼看交易成績單？", rows: [
+    "只算已經賣出的部分；手續費與證交稅依「費用設定」扣除"],
+    calc: [
+    "賣出時依「先進先出」扣掉最早買進的那幾筆；同一天先買後賣算當沖，先對當天的買進",
+    "已實現損益＝賣出金額 − 賣出手續費 − 證交稅 − 對應買進成本（含買進手續費）",
+    "勝率＝賺錢的賣出筆數 ÷ 全部賣出筆數",
+    "盈虧比＝平均每筆賺的 ÷ 平均每筆賠的；大於 1 代表賺的時候賺得比賠的時候多",
+    "平均持有＝每段買賣持有的天數，依股數加權平均",
+    "照計畫比例＝有填「有沒有照計畫」的賣出裡，照計畫的占多少",
+    "已領現金股利＝每次除息日前一天持有的股數 × 每股現金股利（稅前，含已賣出的部位）"] },
+  jnList: { t: "怎麼看買賣紀錄？", rows: [
+    "每一筆買進、賣出，加上當時記下的理由、停損停利與心得",
+    "可以只看買進、只看賣出，或只看有寫心得的紀錄；點鉛筆編輯"],
+    calc: [
+    "賣出的損益依先進先出計算，已扣手續費與證交稅（依費用設定）",
+    "持有天數＝賣出日 − 對應買進日"] },
+  jnReview: { t: "怎麼用潮汐復盤？", rows: [
+    "把賣出的成績依「有沒有照計畫」「買進時的策略標籤」「賣出原因」分組比較",
+    "例：照計畫的勝率明顯比較高，就代表守紀律對你有用",
+    "例：「題材消息」標籤一直賠，可能代表這種做法不適合你"],
+    calc: [
+    "每組的勝率＝組內賺錢筆數 ÷ 組內筆數；報酬率＝組內損益合計 ÷ 組內買進成本合計"] },
+
+  // ---------- 我的空間 ----------
   track: { t: "怎麼用個股追蹤卡？", rows: [
     "每張卡追蹤一檔股票：近 60 日走勢、法人籌碼、大戶持股",
     "在上方輸入代號或名稱新增；個股頁的「追蹤」按鈕也能加",
@@ -4944,7 +5229,9 @@ const HELP = {
 };
 const HELP_SKIP_MOUNT = new Set(["radar"]); // 雷達的 ? 在它自己的版面裡
 let helpPinned = null;
-const helpHtml = (id) => `<div class="tt-help"><div class="tt-title">${esc(HELP[id].t)}</div><ul>${HELP[id].rows.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>`;
+const helpHtml = (id) => { const h = HELP[id]; return `<div class="tt-help"><div class="tt-title">${esc(h.t)}</div><ul>${h.rows.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>${h.calc ? `<div class="tt-help-h">怎麼算</div><ul class="calc">${h.calc.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}</div>`; };
+// 沒有標題列的卡片（重點數據、持股總覽各格、市場脈搏）直接在畫面裡放這顆按鈕
+const helpBtn = (id) => `<button class="info-btn help-btn" type="button" data-help="${id}" aria-label="${esc(HELP[id].t)}">?</button>`;
 function mountHelp() {
   Object.keys(HELP).forEach((id) => {
     if (HELP_SKIP_MOUNT.has(id) || !MODULES[id]) return;

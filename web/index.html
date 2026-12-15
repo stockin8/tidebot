@@ -487,26 +487,22 @@
           </div>
         </div>
         <div class="board" id="flowBoard">
-          <section class="module" data-id="flowStream" aria-label="資金潮流">
+          <section class="module" data-id="flowStream" aria-label="資金潮位">
             <div class="card">
               <div class="card-head">
                 <div>
-                  <div class="card-title"><span class="dot" aria-hidden="true"></span>資金潮流</div>
-                  <div class="card-sub" id="flowStreamSub">各產業每天的成交值，像潮水一樣一層層疊起來</div>
-                </div>
-                <div class="flow-ctrls">
-                  <div class="seg" role="group" aria-label="顯示方式" id="flowMode"><button data-v="value" aria-pressed="true">成交值</button><button data-v="share" aria-pressed="false">比重</button></div>
-                  <div class="seg" role="group" aria-label="期間" id="flowRange"><button data-v="20" aria-pressed="false">20 天</button><button data-v="60" aria-pressed="true">60 天</button></div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>資金潮位</div>
+                  <div class="card-sub" id="flowStreamSub">每個產業的資金水位，跟它自己的平常比</div>
                 </div>
               </div>
-              <div class="card-body" id="flowStreamBody"><div class="skeleton" style="height:320px"></div></div>
+              <div class="card-body" id="flowStreamBody"><div class="skeleton" style="height:420px"></div></div>
             </div>
           </section>
-          <section class="module" data-id="flowShift" aria-label="漲潮・退潮">
+          <section class="module" data-id="flowShift" aria-label="湧入・流出">
             <div class="card">
               <div class="card-head">
                 <div>
-                  <div class="card-title"><span class="dot" aria-hidden="true"></span>漲潮・退潮</div>
+                  <div class="card-title"><span class="dot" aria-hidden="true"></span>湧入・流出</div>
                   <div class="card-sub">近 5 日成交比重，對照之前 20 日平均 · 點產業看成分股</div>
                 </div>
               </div>
