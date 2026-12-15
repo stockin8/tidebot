@@ -248,12 +248,38 @@ function radarSector(cx, cy, r1, r2, a1, a2) {
   return `M${x1.toFixed(2)},${y1.toFixed(2)} L${x2.toFixed(2)},${y2.toFixed(2)} A${r2},${r2} 0 ${large} ${sw ? 1 : 1} ${x3.toFixed(2)},${y3.toFixed(2)} L${x4.toFixed(2)},${y4.toFixed(2)} A${r1},${r1} 0 ${large} 0 ${x1.toFixed(2)},${y1.toFixed(2)} Z`;
 }
 
+// 標籤要裝進卡片：雷達維持原本大小，長名字用短名；標籤可以伸進卡片內距，真的放不下才把畫布稍微撐大
+const RADAR_SHORT = { "電子零組件": "零組件", "電腦及週邊": "電腦週邊" };
+const radarLabel = (name) => RADAR_SHORT[name] || (name.length > 4 ? name.slice(0, 4) : name);
+const RADAR = { S: 440, RING2: 190, FS: 13, pad: null };
+const radarBox = () => { const el = $("#tide"), cs = getComputedStyle(el), side = parseFloat(cs.paddingLeft) || 0; return { w: el.clientWidth - side - (parseFloat(cs.paddingRight) || 0), side }; };
+function radarLabelPos(i, n) {
+  const { S, RING2 } = RADAR, slice = (Math.PI * 2) / n, mid = (i + 0.5) * slice;
+  const lr = RING2 + 16, lx = S / 2 + lr * Math.sin(mid), ly = S / 2 - lr * Math.cos(mid);
+  const anchor = Math.abs(Math.sin(mid)) < 0.2 ? "middle" : Math.sin(mid) > 0 ? "start" : "end";
+  return { lx, ly: ly + 4, anchor };
+}
+function radarFit(names, box) {
+  const { S, FS } = RADAR, n = names.length;
+  let ext = 0; // 標籤超出 440 畫布左右多少（畫布單位）
+  names.forEach((name, i) => {
+    const { lx, anchor } = radarLabelPos(i, n), tw = radarLabel(name).length * FS * 1.02;
+    const x0 = anchor === "start" ? lx : anchor === "end" ? lx - tw : lx - tw / 2;
+    ext = Math.max(ext, -x0, x0 + tw - S);
+  });
+  if (!box.w) return 0;
+  const svgW = Math.min(420, box.w), scale = svgW / S;
+  const room = ((box.w - svgW) / 2 + box.side - 6) / scale; // 雷達兩側到卡片邊框還有多少空間
+  return Math.max(0, Math.ceil(ext - room));
+}
 function renderRadar() {
   const m = state.market;
   const inds = m.industries.slice(0, 16);
   const n = inds.length;
-  const S = 440, cx = S / 2, cy = S / 2;
-  const R0 = 104, RMAX = 64, RIN = 52, RING1 = 178, RING2 = 190;
+  const S = RADAR.S, cx = S / 2, cy = S / 2;
+  const R0 = 104, RMAX = 64, RIN = 52, RING1 = 178, RING2 = RADAR.RING2;
+  const pad = radarFit(inds.map((d) => d.name), radarBox());
+  RADAR.pad = pad;
   const maxAbs = Math.max(...inds.map((d) => Math.abs(d.inst)), 1);
   const slice = (Math.PI * 2) / n, gap = slice * 0.2;
   const len = (v) => (Math.sqrt(Math.abs(v) / maxAbs)) * (v >= 0 ? RMAX : RIN); // 開根號讓小金額也看得見
@@ -275,13 +301,15 @@ function renderRadar() {
     const r2 = d.inst >= 0 ? R0 + L : R0 - L;
     P.push(`<path d="${radarSector(cx, cy, R0, r2, a1 + slice * 0.08, a2 - slice * 0.08)}" style="fill:var(--${dir}); filter:drop-shadow(0 0 6px var(--${dir}-glow))" class="rd-bar" opacity=".92"/>`);
     // 標籤
-    const lr = RING2 + 16, lx = cx + lr * Math.sin(mid), ly = cy - lr * Math.cos(mid);
-    const anchor = Math.abs(Math.sin(mid)) < 0.2 ? "middle" : Math.sin(mid) > 0 ? "start" : "end";
-    P.push(`<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" class="rd-label">${esc(d.name.length > 5 ? d.name.slice(0, 5) : d.name)}</text>`);
+    const { lx, ly, anchor } = radarLabelPos(i, n);
+    P.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" class="rd-label">${esc(radarLabel(d.name))}</text>`);
     // 熱區
     P.push(`<path d="${radarSector(cx, cy, R0 - RIN, RING2 + 4, i * slice, (i + 1) * slice)}" fill="transparent" class="rd-hit" data-i="${i}" tabindex="0" role="button" aria-label="${esc(d.name)}：法人${d.inst >= 0 ? "買超" : "賣超"} ${fmt(Math.abs(d.inst), 1)} 億，漲跌 ${signed(d.pct)}%"/>`);
   });
 
+  // 畫布四邊各加同樣的寬度，中心不動；掃描光圈跟著換算位置
+  const V = S + pad * 2;
+  const sweepInset = (((V / 2 - (RING1 + 2)) / V) * 100).toFixed(2);
   const totInst = m.institutional.total + (m.institutional_tpex?.inst ?? 0);
   const buyN = inds.filter((d) => d.inst > 0).length;
   const top = [...inds].sort((a, b) => b.inst - a.inst);
@@ -294,8 +322,8 @@ function renderRadar() {
       <button class="info-btn" id="tideInfo" type="button" data-help="radar" aria-label="怎麼看法人潮汐雷達？">?</button>
     </div>
     <div class="radar">
-      <div class="radar-sweep" aria-hidden="true"></div>
-      <svg viewBox="0 0 ${S} ${S}" role="img" aria-label="法人潮汐雷達：${n} 個產業的法人買賣超與漲跌幅">${P.join("")}</svg>
+      <div class="radar-sweep" aria-hidden="true" style="inset:${sweepInset}%"></div>
+      <svg viewBox="${-pad} ${-pad} ${V} ${V}" style="--rc:${cx + pad}px" role="img" aria-label="法人潮汐雷達：${n} 個產業的法人買賣超與漲跌幅">${P.join("")}</svg>
       <div class="radar-center">
         <div class="eyebrow" style="font-size:11.5px">法人合計</div>
         <div class="radar-num ${dirOf(totInst)}">${signed(totInst, 0)}</div>
@@ -327,6 +355,12 @@ function renderRadar() {
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openIndustry(d.name); } });
   });
 }
+
+new ResizeObserver(() => {
+  if (!state.market || RADAR.pad == null) return;
+  const box = radarBox();
+  if (box.w && Math.abs(radarFit(state.market.industries.slice(0, 16).map((d) => d.name), box) - RADAR.pad) > 2) renderRadar();
+}).observe($("#tide"));
 
 // ---------- 統計磚 ----------
 const ICONS = {
