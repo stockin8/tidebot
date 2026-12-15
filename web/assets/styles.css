@@ -2156,3 +2156,59 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
   .pf-table td.pc-div::before { margin-right: auto; }
 }
 @media (max-width: 640px) { .pf-table td.left > .code { text-align: left; } }
+
+/* 費用設定 */
+.fee-toggle { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 12px; cursor: pointer; }
+.fee-toggle input { width: 18px; height: 18px; accent-color: var(--brand); }
+.fee-rules { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); font-size: 13px; }
+.fee-rules ul { margin: 6px 0 0; padding-left: 1.1em; color: var(--text-2); line-height: 1.7; }
+
+/* ===== 夜盤台指期 ===== */
+.nt-top { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.nt-k { font-size: 12.5px; color: var(--text-3); }
+.nt-big { font-family: var(--mono); font-size: 34px; font-weight: 700; line-height: 1.15; margin: 4px 0; }
+.nt-chg { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.nt-side { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; min-width: 140px; }
+.nt-side div { display: flex; justify-content: space-between; gap: 10px; }
+.nt-side span { color: var(--text-3); }
+.nt-side b { font-family: var(--mono); font-weight: 600; }
+.nt-chart { display: flex; gap: 3px; height: 90px; margin-top: 14px; padding: 0 2px; border-radius: 10px;
+  background: linear-gradient(to bottom, transparent calc(50% - .5px), var(--line-strong) calc(50% - .5px), var(--line-strong) calc(50% + .5px), transparent calc(50% + .5px)); }
+.nt-col { flex: 1; position: relative; cursor: default; }
+.nt-col:hover { background: var(--inset); border-radius: 4px; }
+.nt-col i { position: absolute; width: 42%; border-radius: 2px; }
+.nt-n { left: 6%; background: var(--c-foreign); } .nt-d { right: 6%; background: #fb923c; opacity: .85; }
+.nt-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; }
+.nt-key { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.nt-key.n { background: var(--c-foreign); } .nt-key.d { background: #fb923c; }
+
+/* ===== 期貨籌碼 ===== */
+.fo-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.fo-card { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); }
+.fo-card span { font-size: 12px; color: var(--text-3); }
+.fo-card b { font-family: var(--mono); font-size: 18px; font-weight: 650; }
+.fo-card small { font-size: 11.5px; color: var(--text-3); }
+@container (max-width: 900px) { .fo-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fo-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 8px; font-size: 13.5px; }
+.fo-bars { display: flex; gap: 4px; height: 120px; background: linear-gradient(to bottom, transparent calc(50% - .5px), var(--line-strong) calc(50% - .5px), var(--line-strong) calc(50% + .5px), transparent calc(50% + .5px)); }
+.fo-col { flex: 1; position: relative; }
+.fo-col:hover { background: var(--inset); border-radius: 4px; }
+.fo-col i { position: absolute; left: 15%; right: 15%; border-radius: 3px; }
+.fo-col i.up { background: linear-gradient(to top, var(--up-soft), var(--up)); } .fo-col i.down { background: linear-gradient(to bottom, var(--down-soft), var(--down)); }
+.fo-axis { display: flex; justify-content: space-between; font-size: 11px; font-family: var(--mono); margin-top: 4px; }
+
+/* ===== 個股：營收與獲利 ===== */
+.fd-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; margin-bottom: 10px; }
+.fd-head > div { display: flex; flex-direction: column; font-size: 12px; }
+.fd-head b { font-family: var(--mono); font-size: 17px; }
+.fd-badge { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--c-dealer); background: color-mix(in srgb, var(--c-dealer) 14%, transparent); border: 1px solid color-mix(in srgb, var(--c-dealer) 40%, transparent); }
+.fd-bars { display: flex; align-items: flex-end; gap: 4px; height: 110px; margin-bottom: 14px; }
+.fd-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.fd-col i { display: block; width: 100%; border-radius: 4px 4px 1px 1px; background: color-mix(in srgb, var(--brand) 45%, transparent); }
+.fd-col.last i { background: var(--brand); box-shadow: 0 0 12px -2px var(--brand); }
+.fd-col small { font-size: 10px; color: var(--text-3); font-family: var(--mono); }
+.fd-table td, .fd-table th { text-align: right; }
+.fd-foot { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; font-size: 13px; }
+.fd-foot b { font-family: var(--mono); }
+@media (max-width: 640px) { .fd-table th:nth-child(n+5), .fd-table td:nth-child(n+5) { display: none; } .fd-table td, .fd-table th { padding-left: 6px; padding-right: 6px; } }
+@media (max-width: 640px) { #stkFundBody .fd-table { min-width: 0; width: 100%; font-size: 13px; } #stkFundBody .fd-table td, #stkFundBody .fd-table th { padding-left: 4px; padding-right: 4px; white-space: nowrap; } }
