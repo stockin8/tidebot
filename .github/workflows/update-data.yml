@@ -114,6 +114,21 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python pipeline/fetch_dividends.py || echo "::warning::現金股利歷史這次沒有更新"
 
+      - name: 更新台指期夜盤與期貨籌碼
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_futures.py || echo "::warning::期貨資料這次沒有更新"
+
+      - name: 更新月營收
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_revenue.py || echo "::warning::月營收這次沒有更新"
+
+      - name: 更新季報
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_financials.py || echo "::warning::季報這次沒有更新"
+
       - name: 更新休市日曆
         env:
           PYTHONIOENCODING: utf-8
@@ -122,7 +137,7 @@ jobs:
       - name: 提交資料更新
         id: commit
         run: |
-          paths="web/data pipeline/cache pipeline/history pipeline/chips pipeline/holders pipeline/ohlc pipeline/divcache.json"
+          paths="web/data pipeline/cache pipeline/history pipeline/chips pipeline/holders pipeline/ohlc pipeline/divcache.json pipeline/revenue pipeline/fin"
           if [ -z "$(git status --porcelain -- $paths)" ]; then
             echo "資料沒有變動，不需要提交。"
             echo "changed=false" >> "$GITHUB_OUTPUT"
