@@ -6,6 +6,8 @@
 - tx：臺股期貨三大法人未平倉淨口數 [外資, 投信, 自營商]
 - mx：小型臺指 [三大法人未平倉淨口數合計, 全市場未平倉口數]（算散戶多空比）
 - pcr：臺指選擇權 [成交量比, 未平倉比]（%）
+- ref：前一個交易日「同一個合約」的日盤收盤 [夜盤用的合約, 日盤用的合約]。結算日當晚起夜盤換成下個月合約，
+  算夜盤潮差要跟同一個合約比，才不會把新舊合約的價差當成漲跌
 期交所的盤後交易歸屬「次一營業日」，所以早上 05:00 收盤的夜盤，日期就是今天。
 
 資料來源：臺灣期貨交易所 期貨每日交易行情下載、三大法人區分各期貨契約、臺指選擇權 Put/Call 比。
@@ -68,10 +70,13 @@ def main():
     # 台指期：每天每個時段取「近月」（月份最小的月契約，不含週契約與價差）
     quotes = post_range("futDataDown", {"down_type": "1", "commodity_id": "TX"}, start, end)
     best: dict[tuple, tuple] = {}
+    closes: dict[tuple, float] = {}  # (日期, 月份) → 該合約日盤收盤，換月時拿同一個合約比較用
     for r in quotes:
         d, month, session = iso(r[0]), r[2].strip(), r[17]
         if not (month.isdigit() and len(month) == 6) or r[3] in ("-", ""):
             continue
+        if session == "一般" and n(r[6]) is not None:
+            closes[(d, month)] = n(r[6])
         k = (d, session)
         if k not in best or month < best[k][0]:
             best[k] = (month, r)
@@ -83,7 +88,18 @@ def main():
             g["month"] = month
         else:
             g["night"] = row
-            g.setdefault("month_n", month)
+            g["month_n"] = month
+
+    # 同合約的前一個交易日日盤收盤：[夜盤合約的, 日盤合約的]
+    # 結算日當晚起夜盤換成下個月合約，直接拿前一天近月收盤相減會把新舊合約的價差算進漲跌
+    prev_day = None
+    for d in sorted(days):
+        g = days[d]
+        if prev_day:
+            g["ref"] = [closes.get((prev_day, g["month_n"])) if "month_n" in g else None,
+                        closes.get((prev_day, g["month"])) if "month" in g else None]
+        if "day" in g:
+            prev_day = d
 
     # 法人、選擇權資料只到最近一個有日盤的交易日（查詢迄日超過已公布的日期，期交所會回傳空的）
     last_day = max(d for d, g in days.items() if "day" in g)
@@ -115,12 +131,12 @@ def main():
     rows = []
     for d in sorted(days)[-DAYS:]:
         g = days[d]
-        rows.append([d, g.get("day"), g.get("night"), g.get("tx"), g.get("mx"), g.get("pcr")])
+        rows.append([d, g.get("day"), g.get("night"), g.get("tx"), g.get("mx"), g.get("pcr"), g.get("ref")])
     if not rows or not any(r[1] for r in rows):
         print("期交所資料讀取不完整，這次不更新。")
         return 3
     out_file = OUT / "futures.json"
-    body = dict(fields=["d", "day", "night", "tx", "mx", "pcr"],
+    body = dict(fields=["d", "day", "night", "tx", "mx", "pcr", "ref"],
                 day_fields=["o", "h", "l", "c", "chg", "pct", "v", "oi", "settle"], night_fields=["o", "h", "l", "c", "chg", "pct", "v"],
                 rows=rows)
     old = json.loads(out_file.read_text(encoding="utf-8")) if out_file.exists() else {}

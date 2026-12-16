@@ -5517,9 +5517,9 @@ function loadFin() {
 }
 function loadFutures() {
   if (!futuresPromise) futuresPromise = loadJSON("data/futures.json", (j) => ({
-    rows: j.rows.map(([d, day, night, tx, mx, pcr]) => ({ d,
+    rows: j.rows.map(([d, day, night, tx, mx, pcr, ref]) => ({ d,
       day: day && Object.fromEntries(j.day_fields.map((f, i) => [f, day[i]])),
-      night: night && Object.fromEntries(j.night_fields.map((f, i) => [f, night[i]])), tx, mx, pcr })) })).then((x) => (state.futures = x));
+      night: night && Object.fromEntries(j.night_fields.map((f, i) => [f, night[i]])), tx, mx, pcr, ref })) })).then((x) => (state.futures = x));
   return futuresPromise;
 }
 // 季報衍生數字：q＝0 最新一季、4＝去年同季
@@ -5547,12 +5547,14 @@ function renderNightTx() {
   const nr = [...rows].reverse().find((r) => r.night);
   const dayRef = [...rows].reverse().find((r) => r.day && r.d < nr.d) || null;
   const n = nr.night;
-  const vsDay = dayRef ? n.c - dayRef.day.c : null;
+  // 換月（結算日當晚起夜盤是下個月合約）時，要跟「同一個合約」前一天的日盤收盤比，不然會把新舊合約價差算進去
+  const sameRef = (r, k, prevC) => (r.ref?.[k] != null ? r.ref[k] : prevC);
+  const vsDay = dayRef ? n.c - sameRef(nr, 0, dayRef.day.c) : null;
   const recent = rows.filter((r) => r.night && r.day).slice(-20);
   // 「潮差」：夜盤收盤相對前一個交易日日盤收盤的漲跌；隔天日盤的漲跌則看夜盤說對了沒
   const gaps = rows.map((r, i) => {
     const prev = rows.slice(0, i).reverse().find((x) => x.day);
-    return r.night && prev ? { d: r.d, gap: r.night.c - prev.day.c, next: r.day ? r.day.c - prev.day.c : null } : null;
+    return r.night && prev ? { d: r.d, gap: r.night.c - sameRef(r, 0, prev.day.c), next: r.day ? r.day.c - sameRef(r, 1, prev.day.c) : null } : null;
   }).filter(Boolean).slice(-20);
   const max = Math.max(...gaps.flatMap((g) => [Math.abs(g.gap), Math.abs(g.next ?? 0)]), 1);
   const hit = gaps.filter((g) => g.next != null && g.gap && Math.sign(g.gap) === Math.sign(g.next)).length;
