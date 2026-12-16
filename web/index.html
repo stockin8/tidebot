@@ -952,13 +952,21 @@
   <button class="btn primary" id="layoutDone">完成</button>
 </div>
 <div class="ctx-menu" id="ctxMenu" role="menu" aria-label="操作選單" hidden></div>
-<!-- TideBot 小助手（目前只有外觀，問答功能之後加入） -->
+<!-- 小汐（TideBot 小助手）：問股票、帶路到各模組；不呼叫 AI，全部在瀏覽器裡判斷 -->
 <div class="tidebot" id="tidebot">
-  <div class="tb-bubble" id="tidebotBubble" role="status" aria-live="polite" hidden>
-    <b>嗨！我是 TideBot 小助手</b>
-    <span>之後可以直接問我網站裡的資料，我會帶你到對應的模組。問答功能即將推出！</span>
-  </div>
-  <button class="tb-btn" id="tidebotBtn" type="button" aria-label="TideBot 小助手（即將推出）" aria-expanded="false" aria-controls="tidebotBubble">
+  <section class="xi-panel" id="xiPanel" role="dialog" aria-labelledby="xiTitle" hidden>
+    <header class="xi-head">
+      <div><b id="xiTitle">小汐</b><span>TideBot 小助手 · 按 / 叫我</span></div>
+      <button class="xi-x" id="xiClose" type="button" aria-label="關閉小汐">×</button>
+    </header>
+    <div class="xi-log" id="xiLog" aria-live="polite"></div>
+    <div class="xi-chips" id="xiChips" aria-label="常用問題"></div>
+    <form class="xi-form" id="xiForm" autocomplete="off">
+      <input id="xiInput" type="text" maxlength="60" placeholder="例：台積電外資、今天大盤、怎麼看資金潮位" aria-label="問小汐">
+      <button type="submit" aria-label="送出">↑</button>
+    </form>
+  </section>
+  <button class="tb-btn" id="tidebotBtn" type="button" aria-label="小汐（TideBot 小助手）" aria-expanded="false" aria-controls="xiPanel">
     <span class="tb-shadow" aria-hidden="true"></span>
     <img class="tb-face" id="tidebotFace" src="assets/bot/happy.webp" alt="" width="88" height="88" decoding="async" draggable="false">
   </button>

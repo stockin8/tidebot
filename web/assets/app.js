@@ -5661,26 +5661,386 @@ setTimeout(() => $$(".reveal").forEach((el) => el.classList.remove("reveal")), 1
 load();
 
 // ==========================================================================
-// TideBot 小助手：目前只有外觀（滑過換表情、點一下打招呼），問答功能之後加入
+// 小汐（TideBot 小助手）第一版：不呼叫 AI、不花 token，全部在瀏覽器裡用規則判斷
+// 找股票（代號、名稱、簡稱）→ 找意圖（關鍵字）→ 回答站內資料或帶到對應模組
+// 「怎麼看」類問題直接用模組的「?」說明（HELP）回答
 // ==========================================================================
+const XI = { last: null, open: false, busy: false };
+const XI_FACE = { happy: "assets/bot/happy.webp", excited: "assets/bot/excited.webp", focused: "assets/bot/focused.webp", confused: "assets/bot/confused.webp" };
+const XI_ALIAS = { "積電": "2330", "gg": "2330", "台gg": "2330", "發哥": "2454", "鴻爸": "2317", "大立光": "3008" };
+// 個股頁的模組（有提到股票時）
+const XI_STOCK_ROUTES = [
+  [/k線|走勢|均線|技術|kd|macd|rsi|布林/, "stkKline"],
+  [/營收|eps|獲利|財報|毛利|三率/, "stkFund"],
+  [/外資|投信|自營|法人|籌碼|買超|賣超/, "stkChips"],
+  [/融資|融券|資券|券資/, "stkMargin"],
+  [/大戶|集保|股東人數|千張|股權/, "stkHolders"],
+  [/重訊|重大訊息|法說|公告|股東會|除息|除權|股利|配息/, "stkAnn"],
+  [/文章|888|方格子|沙龍|分析/, "stkPosts"],
+  [/本益比|殖利率|淨值比|估值|股價|現價|行情/, "stkInfo"],
+  [/選股|條件|符合/, "stkScreens"],
+];
+// 沒提到股票時，帶到各頁模組（由上往下比對，越具體的放越前面）
+const XI_ROUTES = [
+  [/頭條|重訊|重大訊息|公告/, "headlines"],
+  [/持股.*事件|近期事件|法說會|股東會/, "pfEvents"],
+  [/除權|除息|股利|配息/, "exdiv"],
+  [/持股|庫存|損益|賺多少|賠多少|未實現/, "pfKpis"],
+  [/自選/, "watch"],
+  [/日誌|交易紀錄|復盤|成績單|勝率/, "jnKpis"],
+  [/夜盤/, "nightTx"],
+  [/期貨|未平倉|選擇權|pc比|p\/c/, "futOI"],
+  [/雷達/, "radar"],
+  [/熱力圖/, "heat"],
+  [/資金潮位|潮位|資金流|產業資金/, "flowStream"],
+  [/湧入|流出/, "flowShift"],
+  [/券資比/, "ssrRank"],
+  [/融資|融券|資券|散戶/, "mgOverview"],
+  [/大戶|集保|股東人數|千張/, "tide"],
+  [/外資|投信|自營|法人|買超|賣超/, "instRank"],
+  [/漲最多|跌最多|漲幅|跌幅|排行|成交值|熱門|漲停|跌停/, "movers"],
+  [/選股|篩選|策略/, "scrBuilder"],
+];
+// 常被問到的美股（TideBot 只收台股，認得名字才能好好說明）：[別名…, 名稱, 代號, 交易所, 是否半導體]
+const XI_US = [
+  [["輝達", "英偉達", "nvidia", "nvda"], "輝達", "NVDA", "那斯達克", true],
+  [["蘋果", "apple", "aapl"], "蘋果", "AAPL", "那斯達克", false],
+  [["特斯拉", "tesla", "tsla"], "特斯拉", "TSLA", "那斯達克", false],
+  [["微軟", "microsoft", "msft"], "微軟", "MSFT", "那斯達克", false],
+  [["谷歌", "google", "alphabet", "googl"], "Alphabet（Google）", "GOOGL", "那斯達克", false],
+  [["亞馬遜", "amazon", "amzn"], "亞馬遜", "AMZN", "那斯達克", false],
+  [["臉書", "meta"], "Meta", "META", "那斯達克", false],
+  [["超微", "amd"], "超微", "AMD", "那斯達克", true],
+  [["博通", "broadcom", "avgo"], "博通", "AVGO", "那斯達克", true],
+  [["英特爾", "intel", "intc"], "英特爾", "INTC", "那斯達克", true],
+  [["高通", "qualcomm", "qcom"], "高通", "QCOM", "那斯達克", true],
+  [["美光", "micron"], "美光", "MU", "那斯達克", true],
+  [["艾司摩爾", "asml"], "艾司摩爾", "ASML", "那斯達克", true],
+  [["邁威爾", "marvell", "mrvl"], "邁威爾", "MRVL", "那斯達克", true],
+  [["安謀", "arm"], "安謀", "ARM", "那斯達克", true],
+  [["應用材料", "應材", "amat"], "應用材料", "AMAT", "那斯達克", true],
+  [["美超微", "超級微", "smci"], "美超微", "SMCI", "那斯達克", false],
+  [["甲骨文", "oracle", "orcl"], "甲骨文", "ORCL", "紐約證交所", false],
+  [["網飛", "netflix", "nflx"], "網飛", "NFLX", "那斯達克", false],
+  [["帕蘭泰爾", "palantir", "pltr"], "Palantir", "PLTR", "那斯達克", false],
+  [["台積電adr", "tsm"], "台積電 ADR", "TSM", "紐約證交所", true],
+];
+const XI_US_INDEX = /費半|費城半導體|sox|那斯達克|nasdaq|道瓊|標普|s&p|sp500|美股/;
+function xiUs(text) {
+  for (const [alias, name, tk, ex, semi] of XI_US) if (alias.some((a) => text.includes(a))) return { name, tk, ex, semi };
+  return null;
+}
+const XI_HELP_RE = /怎麼看|怎麼算|怎麼用|是什麼|什麼意思|看不懂|說明|解釋|教我/;
+const XI_MARKET_RE = /大盤|加權|指數|台股|盤勢|今天(的)?(盤|行情|市場)|櫃買|上漲家數|下跌家數/;
+const XI_CHIPS = ["今天大盤", "重訊頭條", "我的持股", "外資買最多", "台積電", "怎麼看資金潮位"];
+
+const xiNorm = (t) => String(t || "").normalize("NFKC").toLowerCase().replace(/[\s，。！？、,.!?~～「」『』（）()]+/g, "");
+const xiPlain = (n) => String(n).replace(/[*＊]$/, "").replace(/-(ky|創|dr)$/i, "");
+
+// 找股票：代號 → 別名 → 名稱（由長到短，比對到就挖掉）
+function xiStocks(text) {
+  const m = state.market;
+  if (!m) return [];
+  const by = new Map(m.stocks.map((s) => [s.code, s]));
+  const out = [];
+  const add = (c) => { const s = by.get(c); if (s && !out.includes(s)) out.push(s); };
+  let t = text;
+  for (const c of t.toUpperCase().match(/(?<![0-9])(00\d{2,4}[A-Z]?|\d{4})(?![0-9])/g) || []) add(c);
+  for (const [a, c] of Object.entries(XI_ALIAS)) if (t.includes(a)) { add(c); t = t.replaceAll(a, "　"); }
+  if (!XI.names) XI.names = m.stocks.map((s) => [xiNorm(xiPlain(s.name)), s.code]).filter(([n]) => n.length >= 2).sort((a, b) => b[0].length - a[0].length);
+  for (const [n, c] of XI.names) if (t.includes(n)) { add(c); t = t.replaceAll(n, "　"); }
+  return out.slice(0, 3);
+}
+function xiIndustry(text) {
+  for (const ind of state.market?.industries || []) {
+    const base = ind.name.replace(/(工業|業)$/, "");
+    if (text.includes(xiNorm(ind.name)) || (base.length >= 2 && text.includes(xiNorm(base)))) return ind.name;
+  }
+  return null;
+}
+function xiModuleByName(text) {
+  let best = null;
+  for (const [id, m] of Object.entries(MODULES)) {
+    const n = xiNorm(m.name);
+    if (n.length >= 2 && text.includes(n) && (!best || n.length > best[1])) best = [id, n.length];
+  }
+  return best?.[0] || null;
+}
+// 把意圖關鍵字挖掉再找股票，避免「大成交」之類的詞被當成股票名稱
+const XI_INTENT_WORDS = /k線|走勢|均線|技術|營收|獲利|財報|外資|投信|自營|法人|籌碼|買超|賣超|融資|融券|資券|券資比|大戶|集保|股東|重訊|重大訊息|法說|公告|除息|除權|股利|配息|文章|方格子|沙龍|本益比|殖利率|淨值比|估值|股價|現價|行情|選股|條件|大盤|加權|指數|台股|盤勢|持股|自選|日誌|夜盤|期貨|雷達|熱力圖|資金|潮位|排行|成交值|漲停|跌停|怎麼看|怎麼算|是什麼|什麼意思|說明|今天|最多/g; // 不要放單字（例如「那」），會把「群益那斯達克生技」拆壞
+
+// ---------- 錯字猜測：只差一個字（換、少、多一個字）就列為候選，一律先問、不直接帶過去 ----------
+function xiLev(a, b) { // 編輯距離（短字串用，超過 1 就提早結束）
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > 1) return 2;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// 常用關鍵字（只拿來猜錯字；兩個字的只接受「換一個字」）
+const XI_FUZZY_WORDS = ["外資", "投信", "自營商", "法人", "籌碼", "融資", "融券", "大戶", "營收", "獲利", "財報", "重訊", "重大訊息", "除息", "除權", "股利", "殖利率", "本益比", "大盤", "頭條", "持股", "自選股", "選股", "夜盤", "期貨", "熱力圖", "雷達", "資金潮位", "k線", "均線"];
+// 找不到完全吻合的股票時：文字片段跟 3 個字以上的股票名稱只差一個字 → 候選（成交值大的優先，最多 3 個）
+function xiGuessStocks(text) {
+  const m = state.market;
+  if (!m) return [];
+  if (!XI.names) xiStocks("");
+  const segs = text.replace(XI_INTENT_WORDS, "　").replace(/[0-9a-z]+/g, "　").split("　").filter((x) => x.length >= 2);
+  const by = new Map(m.stocks.map((s) => [s.code, s]));
+  const hits = new Map();
+  for (const seg of segs) {
+    for (const [n, c] of XI.names) {
+      if (n.length < 3 || hits.has(c)) continue;
+      for (const k of [n.length, n.length + 1, n.length - 1]) { // 先比同樣長度（換一個字），再比多一個、少一個字
+        if (k < 2) continue;
+        let found = null;
+        for (let i = 0; i + k <= seg.length; i++) {
+          const frag = seg.slice(i, i + k);
+          if (frag !== n && xiLev(frag, n) === 1) { found = frag; break; }
+        }
+        if (found) { hits.set(c, { s: by.get(c), frag: found }); break; }
+      }
+    }
+  }
+  return [...hits.values()].filter((h) => h.s).sort((a, b) => (b.s.value || 0) - (a.s.value || 0)).slice(0, 3);
+}
+// 常見的正常用語，跟關鍵字只差一個字也不要當成錯字（例如「大跌」不是「大盤」打錯）
+const XI_KNOWN = new Set(["大跌", "大漲", "大量", "大單", "上漲", "下跌", "漲停", "跌停", "股價", "價格", "走勢", "最近", "今天", "明天", "昨天", "怎樣", "如何", "新聞", "消息", "外面", "外國", "持有", "選擇", "期間", "財經", "利多", "利空", "獲得", "法說", "除了"]);
+function xiGuessWords(text) {
+  const out = [];
+  for (const w of XI_FUZZY_WORDS) {
+    if (text.includes(w)) continue;
+    for (let i = 0; i + w.length <= text.length; i++) {
+      const frag = text.slice(i, i + w.length);
+      if (frag !== w && !XI_KNOWN.has(frag) && xiLev(frag, w) === 1 && !out.some((o) => o.frag === frag)) { out.push({ w, frag }); break; }
+    }
+    if (w.length >= 3) { // 長一點的關鍵字也接受少打一個字
+      for (let i = 0; i + w.length - 1 <= text.length; i++) {
+        const frag = text.slice(i, i + w.length - 1);
+        if (!XI_KNOWN.has(frag) && xiLev(frag, w) === 1 && !out.some((o) => o.frag === frag)) { out.push({ w, frag }); break; }
+      }
+    }
+  }
+  return out.slice(0, 2);
+}
+function xiGuess(text) {
+  const st = xiGuessStocks(text);
+  if (st.length) {
+    return { face: "focused", html: `找不到「${esc(st[0].frag)}」耶，你是不是要找：`,
+      acts: [...st.map((h) => [`${h.s.name} ${h.s.code}`, `ask:${text.replace(h.frag, xiNorm(xiPlain(h.s.name)))}`]), ["都不是", "nope:"]] };
+  }
+  const ws = xiGuessWords(text);
+  if (ws.length) {
+    return { face: "focused", html: `「${esc(ws[0].frag)}」是不是打錯字了？你是不是要問：`,
+      acts: [...ws.map((g) => [text.replace(g.frag, g.w), `ask:${text.replace(g.frag, g.w)}`]), ["都不是", "nope:"]] };
+  }
+  return null;
+}
+
+function xiAnswer(raw) {
+  const text = xiNorm(raw);
+  if (!text) return null;
+  if (/^(嗨|hi|hello|你好|哈囉|早安|午安|晚安|安安)/.test(text)) return { face: "happy", html: `嗨～我是<b>小汐</b>！可以問我股票（例如「台積電外資」），或叫我帶你去看「重訊頭條」「資金潮位」。` };
+  if (/謝謝|感謝|thx|thanks/.test(text)) return { face: "happy", html: "不客氣～有需要再叫我 💙" };
+  if (/你是誰|你叫什麼|小汐是/.test(text)) return { face: "happy", html: "我是<b>小汐</b>，TideBot 的小助手。我只看網站裡的資料回答，所以很快，也不會亂講；不懂的我會老實說。" };
+
+  const help = XI_HELP_RE.test(text);
+  // 台積電 ADR 要先認，不然會被當成台積電
+  const usFirst = /台積電adr|(?<![a-z])tsm(?![a-z])/.test(text) ? xiUs(text) : null;
+  const stocks = usFirst ? [] : xiStocks(text.replace(XI_INTENT_WORDS, "　"));
+  const us = usFirst || (stocks.length ? null : xiUs(text));
+  if (us) {
+    const tw = us.tk === "TSM" ? [["看台積電（2330）", "stock:2330"]] : [];
+    return { face: "happy", html: `<b>${esc(us.name)}（${us.tk}）</b>是美股，在${us.ex}交易喔。TideBot 目前只收<b>台股</b>上市櫃股票與 ETF，所以查不到它的報價～${us.semi ? "<br>想看台股半導體今天的狀況，可以打開半導體產業。" : ""}`,
+      acts: [...tw, ...(us.semi ? [["打開半導體產業", "ind:半導體"]] : []), ["夜盤台指期", "mod:nightTx:"]] };
+  }
+  if (!stocks.length && XI_US_INDEX.test(text) && !help) {
+    return { face: "happy", html: "美股指數（費半、那斯達克、道瓊、標普）TideBot 沒有收錄喔。前一晚美股的影響，可以看<b>夜盤台指期</b>：它在美股開盤時段交易，隔天早上就知道台股大概會怎麼開。",
+      acts: [["夜盤台指期", "mod:nightTx:"], ["今天大盤", "ask:今天大盤"]] };
+  }
+  const stockRoute = XI_STOCK_ROUTES.find(([re]) => re.test(text))?.[1];
+
+  // 「怎麼看 ○○」：用模組說明回答
+  if (help) {
+    const id = xiModuleByName(text) || (stocks.length ? stockRoute : null) || XI_ROUTES.find(([re]) => re.test(text))?.[1] || stockRoute;
+    if (id && HELP[id]) return { face: "excited", html: `${helpHtml(id)}`, acts: [[`帶我去看「${MODULES[id].name}」`, `mod:${id}:${stocks[0]?.code || XI.last || ""}`]] };
+  }
+
+  // 只認到 2 個字的短名稱，但其實可能是打錯的長名稱（「聯發可」→ 聯發 還是 聯發科？）→ 先問
+  if (stocks.length === 1 && xiNorm(xiPlain(stocks[0].name)).length === 2) {
+    const g = xiGuessStocks(text).filter((h) => h.s.code !== stocks[0].code && h.frag.length > 2 && h.frag.includes(xiNorm(xiPlain(stocks[0].name)))); // 只打「中鋼」就是中鋼，不要問
+    if (g.length) return { face: "focused", html: `你要找的是哪一檔？`,
+      acts: [...g.map((h) => [`${h.s.name} ${h.s.code}`, `ask:${text.replace(h.frag, xiNorm(xiPlain(h.s.name)))}`]),
+        [`${stocks[0].name} ${stocks[0].code}`, `ask:${text.replace(g[0].frag, stocks[0].code)}`]] };
+  }
+  // 有股票
+  if (stocks.length) {
+    XI.last = stocks[0].code;
+    if (stockRoute && stocks.length === 1) {
+      xiGo(stockRoute, stocks[0].code);
+      return { face: "excited", html: `帶你去看 <b>${esc(stocks[0].name)}</b> 的「${esc(MODULES[stockRoute].name)}」～`, acts: xiStockActs(stocks[0]) };
+    }
+    const typo = stocks.length === 1 ? xiGuessWords(text)[0] : null; // 「台積電外姿」：股票對了、關鍵字打錯
+    if (typo) return { face: "focused", html: `${xiStockCard(stocks[0])}<div class="xi-typo">「${esc(typo.frag)}」是不是要打「${esc(typo.w)}」？</div>`,
+      acts: [[`看${stocks[0].name}${typo.w}`, `ask:${text.replace(typo.frag, typo.w)}`], ...xiStockActs(stocks[0])] };
+    return { face: "excited", html: stocks.map(xiStockCard).join(""), acts: stocks.length === 1 ? xiStockActs(stocks[0]) : [] };
+  }
+  // 「那投信呢」：沿用上一檔
+  if (stockRoute && XI.last && /^(那|那麼|它|這檔|這支)|呢$/.test(text)) {
+    const s = state.market.stocks.find((x) => x.code === XI.last);
+    if (s) { xiGo(stockRoute, s.code); return { face: "excited", html: `一樣是 <b>${esc(s.name)}</b>，帶你去看「${esc(MODULES[stockRoute].name)}」～` }; }
+  }
+
+  if (XI_MARKET_RE.test(text)) return xiMarket();
+
+  const ind = xiIndustry(text);
+  if (ind) {
+    openIndustry(ind);
+    const i = state.market.industries.find((x) => x.name === ind);
+    return { face: "excited", html: `打開了 <b>${esc(ind)}</b>：今天 <span class="${dirOf(i.pct)}">${signed(i.pct, 2)}%</span>，成交 ${fmt(i.value, 0)} 億，上漲 ${i.up} 家、下跌 ${i.down} 家。`, acts: [["看資金潮位", "mod:flowStream:"]] };
+  }
+
+  // 「台基電外資」：有個股意圖、但股票名稱打錯 → 先猜股票，不要直接帶去全市場排行
+  if (stockRoute) { const g = xiGuess(text); if (g && g.html.startsWith("找不到")) return g; }
+  const id = xiModuleByName(text) || XI_ROUTES.find(([re]) => re.test(text))?.[1];
+  if (id) {
+    if (id === "pfKpis") return xiPortfolio();
+    xiGo(id);
+    return { face: "excited", html: `帶你去「<b>${esc(MODULES[id].name)}</b>」～${esc(MODULES[id].desc)}。`, acts: HELP[id] ? [["這個怎麼看？", `help:${id}`]] : [] };
+  }
+  return xiGuess(text);
+}
+
+function xiStockCard(s) {
+  const fi = s.fi != null ? `外資 <span class="${dirOf(s.fi)}">${signed(s.fi, 2)}</span>` : "";
+  const it = s.it != null ? `投信 <span class="${dirOf(s.it)}">${signed(s.it, 2)}</span>` : "";
+  return `<div class="xi-stock">
+    <div class="xi-stock-h"><b>${esc(s.name)}</b><small>${esc(s.code)} · ${esc(s.mkt)} · ${esc(s.ind)}</small></div>
+    <div class="xi-stock-p ${dirOf(s.pct)}">${fmt(s.close, 2)}<span>${signed(s.chg ?? 0, 2)}（${signed(s.pct, 2)}%）</span></div>
+    <div class="xi-stock-m">成交 ${fmt(s.value, 1)} 億${fi || it ? ` · ${[fi, it].filter(Boolean).join(" · ")} 億（估算）` : ""}</div>
+    ${typeof alertBadges === "function" ? alertBadges(s.code, true) : ""}
+  </div>`;
+}
+function xiStockActs(s) {
+  return [["完整個股頁", `stock:${s.code}`], ["法人籌碼", `mod:stkChips:${s.code}`], ["重大訊息", `mod:stkAnn:${s.code}`],
+    [isWatched(s.code) ? "移出自選" : "加入自選", `watch:${s.code}`]];
+}
+function xiMarket() {
+  const m = state.market, tx = m.indices.taiex, tp = m.indices.tpex, b = m.breadth;
+  return { face: "excited", html: `<b>${m.date.replaceAll("-", "/")} 盤後</b><br>
+    加權指數 <b class="${dirOf(tx.pct)}">${fmt(tx.close, 2)}</b>，<span class="${dirOf(tx.pct)}">${signed(tx.chg, 2)}（${signed(tx.pct, 2)}%）</span><br>
+    櫃買指數 <span class="${dirOf(tp.pct)}">${fmt(tp.close, 2)}（${signed(tp.pct, 2)}%）</span><br>
+    成交 ${fmt(m.turnover.total, 0)} 億；上市上漲 ${b.twse.up} 家、下跌 ${b.twse.down} 家`,
+    acts: [["看市場脈搏", "mod:pulse:"], ["法人動向", "mod:instRank:"], ["重訊頭條", "mod:headlines:"]] };
+}
+function xiPortfolio() {
+  const pos = portfolio.map(position).filter((p) => p.shares > 0);
+  if (!pos.length) return { face: "happy", html: "你還沒有持股紀錄喔。到「我的持股」新增第一筆，我就能幫你看損益和近期事件。", acts: [["前往我的持股", "page:portfolio"]] };
+  const live = pos.filter((p) => p.mv != null);
+  const mv = live.reduce((a, p) => a + p.mv, 0), cost = live.reduce((a, p) => a + p.cost, 0), pnl = live.reduce((a, p) => a + p.pnl, 0);
+  const day = live.reduce((a, p) => a + (p.day ?? 0), 0);
+  return { face: "excited", html: `你有 <b>${pos.length}</b> 檔持股，市值 ${money(mv)} 元<br>
+    未實現損益 <b class="${dirOf(pnl)}">${money(pnl)}</b> 元（${signed(cost ? (pnl / cost) * 100 : 0, 2)}%，已扣預估賣出費用）<br>
+    今日損益 <span class="${dirOf(day)}">${money(day)}</span> 元`,
+    acts: [["前往我的持股", "page:portfolio"], ["持股近期事件", "mod:pfEvents:"]] };
+}
+
+// 帶路：切到模組所在的頁面，捲過去並亮一下
+function xiGo(id, code = "") {
+  const page = MODULES[id]?.page;
+  if (!page) return;
+  if (page === "stock") { if (!code) return; if (location.hash !== `#/stock/${code}`) location.hash = `#/stock/${code}`; }
+  else goToModule(id);
+  const b = boards[curBoard === "space" && boards.space.order.includes(id) ? "space" : page];
+  if (b?.hidden?.includes(id)) { b.hidden = b.hidden.filter((x) => x !== id); saveBoard(page); applyLayout(); }
+  if (matchMedia("(max-width: 880px)").matches) xiOpen(false);
+  setTimeout(() => {
+    const m = modEl(id);
+    if (!m) return;
+    m.scrollIntoView({ behavior: "smooth", block: "start" });
+    m.classList.remove("flash"); void m.offsetWidth; m.classList.add("flash");
+  }, 450);
+}
+
+// ---------- 介面 ----------
+function xiFace(k) { const f = $("#tidebotFace"); if (f && !f.src.endsWith(XI_FACE[k])) f.src = XI_FACE[k]; }
+function xiSay(html, who = "bot", acts = []) {
+  const log = $("#xiLog");
+  const el = document.createElement("div");
+  el.className = `xi-msg ${who}`;
+  el.innerHTML = `<div class="xi-bubble">${html}</div>${acts.length ? `<div class="xi-acts">${acts.map(([l, a]) => `<button type="button" data-xi-act="${esc(a)}">${esc(l)}</button>`).join("")}</div>` : ""}`;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+}
+function xiAsk(raw) {
+  raw = String(raw || "").trim().slice(0, 60);
+  if (!raw || XI.busy) return;
+  xiSay(esc(raw), "me");
+  XI.busy = true;
+  xiFace("focused");
+  setTimeout(() => {
+    XI.busy = false;
+    let r = null;
+    try { r = state.market ? xiAnswer(raw) : { face: "focused", html: "資料還在載入，等我一下下再問一次～" }; }
+    catch (e) { console.error(e); }
+    if (!r) {
+      r = { face: "confused", html: `嗯…這個我還聽不懂 😵<br>我只看得懂網站裡有的東西，可以試試：`, acts: [["台積電外資", "ask:台積電外資"], ["今天大盤", "ask:今天大盤"], ["重訊頭條", "ask:重訊頭條"], ["怎麼看資金潮位", "ask:怎麼看資金潮位"]] };
+    }
+    xiFace(r.face);
+    xiSay(r.html + (r.face === "excited" && /<b class|<span class="(up|down)/.test(r.html) ? `<small class="xi-note">僅陳述資料，非投資建議</small>` : ""), "bot", r.acts || []);
+    clearTimeout(XI.faceT);
+    XI.faceT = setTimeout(() => xiFace("happy"), 2600);
+  }, 320);
+}
+function xiOpen(on) {
+  XI.open = on;
+  const p = $("#xiPanel"), btn = $("#tidebotBtn");
+  p.hidden = !on;
+  btn.setAttribute("aria-expanded", on);
+  document.body.classList.toggle("xi-on", on);
+  if (on) {
+    if (!$("#xiLog").childElementCount) xiSay(`嗨～我是<b>小汐</b>！問我股票、或叫我帶你去看任何功能。<small class="xi-note">我只用網站裡的資料回答</small>`);
+    xiFace("excited"); setTimeout(() => xiFace("happy"), 1200);
+    setTimeout(() => $("#xiInput").focus(), 50);
+  } else xiFace("happy");
+}
 {
-  const BOT = { happy: "assets/bot/happy.webp", excited: "assets/bot/excited.webp", focused: "assets/bot/focused.webp", confused: "assets/bot/confused.webp" };
-  Object.values(BOT).forEach((src) => { const i = new Image(); i.src = src; }); // 預先載入，換表情不閃爍
-  const btn = $("#tidebotBtn"), face = $("#tidebotFace"), bubble = $("#tidebotBubble");
-  let hideTimer = null;
-  const setFace = (k) => { if (!face.src.endsWith(BOT[k])) face.src = BOT[k]; };
-  const open = (on) => {
-    bubble.hidden = !on;
-    btn.setAttribute("aria-expanded", on);
-    setFace(on ? "excited" : "happy");
-    clearTimeout(hideTimer);
-    if (on) hideTimer = setTimeout(() => open(false), 6000);
-  };
-  btn.addEventListener("click", () => open(bubble.hidden));
-  btn.addEventListener("pointerenter", () => { if (bubble.hidden) setFace("excited"); });
-  btn.addEventListener("pointerleave", () => { if (bubble.hidden) setFace("happy"); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape" && !bubble.hidden) open(false); });
-  document.addEventListener("pointerdown", (e) => { if (!bubble.hidden && !(e.target instanceof Element && e.target.closest("#tidebot"))) open(false); });
+  Object.values(XI_FACE).forEach((src) => { const i = new Image(); i.src = src; }); // 預先載入，換表情不閃爍
+  const btn = $("#tidebotBtn");
+  $("#xiChips").innerHTML = XI_CHIPS.map((c) => `<button type="button" data-xi-act="ask:${esc(c)}">${esc(c)}</button>`).join("");
+  btn.addEventListener("click", () => xiOpen(!XI.open));
+  btn.addEventListener("pointerenter", () => { if (!XI.open) xiFace("excited"); });
+  btn.addEventListener("pointerleave", () => { if (!XI.open) xiFace("happy"); });
+  $("#xiClose").addEventListener("click", () => xiOpen(false));
+  $("#xiForm").addEventListener("submit", (e) => { e.preventDefault(); const i = $("#xiInput"); xiAsk(i.value); i.value = ""; });
+  $("#xiPanel").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-xi-act]");
+    if (!b) return;
+    const [kind, a, c] = b.dataset.xiAct.split(":");
+    if (kind === "ask") xiAsk(a);
+    else if (kind === "nope") { xiFace("confused"); xiSay("好的～那可以換個說法，或試試下面的常用問題 🙏"); setTimeout(() => xiFace("happy"), 2000); }
+    else if (kind === "mod") xiGo(a, c || XI.last || "");
+    else if (kind === "stock") { location.hash = `#/stock/${a}`; if (matchMedia("(max-width: 880px)").matches) xiOpen(false); }
+    else if (kind === "watch") { const s = state.market.stocks.find((x) => x.code === a); toggleWatch(a, s?.name); b.textContent = isWatched(a) ? "移出自選" : "加入自選"; }
+    else if (kind === "ind") { openIndustry(a); if (matchMedia("(max-width: 880px)").matches) xiOpen(false); }
+    else if (kind === "page") { goPage(a); if (matchMedia("(max-width: 880px)").matches) xiOpen(false); }
+    else if (kind === "help" && HELP[a]) { xiFace("excited"); xiSay(helpHtml(a), "bot", [[`帶我去看「${MODULES[a].name}」`, `mod:${a}:`]]); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && XI.open) { xiOpen(false); $("#tidebotBtn").focus(); return; }
+    const typing = e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]");
+    if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); xiOpen(true); }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (XI.open && matchMedia("(max-width: 880px)").matches && !(e.target instanceof Element && e.target.closest("#tidebot"))) xiOpen(false);
+  });
 }
 
 

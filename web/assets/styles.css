@@ -2299,3 +2299,52 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
   .hl-title { grid-column: 1 / -1; }
   .hl-time { grid-column: 1 / -1; }
 }
+
+/* ==========================================================================
+   小汐對話框（從小助手旁邊彈出；手機往上彈）
+   ========================================================================== */
+.xi-panel {
+  pointer-events: auto; position: absolute; left: calc(100% + 16px); bottom: 0; width: 360px; max-height: min(560px, calc(100vh - 120px));
+  display: flex; flex-direction: column; border-radius: 18px 18px 18px 8px; border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--card-solid) 96%, transparent); backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 20px 48px rgba(0,0,0,.4); animation: tb-pop .26s var(--ease); overflow: hidden;
+}
+.xi-panel[hidden] { display: none; }
+.xi-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 10px 16px; border-bottom: 1px solid var(--line); }
+.xi-head b { font-size: 16px; color: var(--text-1); margin-right: 8px; }
+.xi-head span { font-size: 12px; color: var(--text-2); }
+.xi-x { border: 0; background: none; color: var(--text-2); font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 8px; }
+.xi-x:hover { background: var(--inset); color: var(--text-1); }
+.xi-log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-height: 140px; }
+.xi-msg { display: flex; flex-direction: column; gap: 6px; max-width: 92%; }
+.xi-msg.me { align-self: flex-end; align-items: flex-end; }
+.xi-bubble { font-size: 14px; line-height: 1.65; padding: 9px 12px; border-radius: 14px 14px 14px 4px; background: var(--inset); color: var(--text-1); }
+.xi-msg.me .xi-bubble { background: var(--brand); color: #fff; border-radius: 14px 14px 4px 14px; }
+.xi-bubble .up { color: var(--up); } .xi-bubble .down { color: var(--down); }
+.xi-typo { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.xi-note { display: block; margin-top: 4px; font-size: 11.5px; color: var(--text-2); }
+.xi-bubble .tt-help { padding: 0; max-width: none; }
+.xi-bubble .tt-help ul { margin: 4px 0; padding-left: 18px; }
+.xi-stock + .xi-stock { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.xi-stock-h b { font-size: 15px; margin-right: 6px; }
+.xi-stock-h small { color: var(--text-2); font-size: 12px; }
+.xi-stock-p { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.xi-stock-p span { font-size: 13px; font-weight: 600; margin-left: 8px; }
+.xi-stock-m { font-size: 12.5px; color: var(--text-2); }
+.xi-acts, .xi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.xi-acts button, .xi-chips button {
+  border: 1px solid var(--line-strong); background: none; color: var(--brand); font: inherit; font-size: 12.5px; font-weight: 600;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer;
+}
+.xi-acts button:hover, .xi-chips button:hover { background: var(--brand-soft); }
+.xi-chips { padding: 8px 14px 0; border-top: 1px solid var(--line); }
+.xi-form { display: flex; gap: 8px; padding: 10px 14px 14px; }
+.xi-form input { flex: 1; min-width: 0; background: var(--inset); color: var(--text-1); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; font: inherit; font-size: 14px; }
+.xi-form input:focus { outline: 2px solid var(--brand); outline-offset: 0; }
+.xi-form button { flex: none; width: 38px; border: 0; border-radius: 12px; background: var(--brand); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; }
+body.side-collapsed .xi-panel { left: calc(100% + 12px); }
+@media (min-width: 881px) { body.bot-float .xi-panel { bottom: 0; } }
+@media (max-width: 880px) {
+  .xi-panel { position: fixed; left: 10px; right: 10px; bottom: 164px; width: auto; max-height: calc(100vh - 220px); border-radius: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .xi-panel { animation: none; } }

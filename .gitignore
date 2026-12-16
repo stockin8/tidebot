@@ -8,3 +8,6 @@ Thumbs.db
 web/data/stocks/
 web/data/tech.json
 web/data/flow.json
+
+# 本機跑白名單後台（wrangler）時產生的暫存
+.wrangler/
