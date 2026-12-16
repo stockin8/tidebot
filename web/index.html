@@ -163,7 +163,12 @@
     <main class="content" id="content">
       <!-- ========== 頁面：市場總覽 ========== -->
       <section class="page" data-page="overview" id="pageOverview" aria-label="市場總覽">
-      <div class="board" id="board">
+      <nav class="ov-tabs" id="ovTabs" role="tablist" aria-label="市場總覽分頁">
+        <a href="#/" role="tab" data-ovtab="market" aria-selected="true" aria-controls="board">今日盤勢<small>大盤・夜盤・法人</small></a>
+        <a href="#/money" role="tab" data-ovtab="money" aria-selected="false" aria-controls="board" tabindex="-1">資金籌碼<small>產業資金・排行</small></a>
+        <a href="#/news" role="tab" data-ovtab="news" aria-selected="false" aria-controls="board" tabindex="-1">消息行事曆<small>重訊・自選・除權息</small></a>
+      </nav>
+      <div class="board" id="board" role="tabpanel">
       <section class="module" data-id="pulse" aria-label="市場脈搏">
         <div class="card pulse hud reveal" id="pulse" style="--d:0ms"><div class="skeleton" style="height:300px; margin-bottom:24px"></div></div>
       </section>

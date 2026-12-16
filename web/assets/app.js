@@ -1094,6 +1094,23 @@ const MOVER_COLS = [
   { key: "fi", label: "外資（億）" },
   { key: "it", label: "投信（億）" },
 ];
+// 長清單預設只列前 10 筆，按「展開更多」才全部顯示
+const LIST_LIMIT = 10;
+const listMore = {};
+const firstN = (key, list) => (listMore[key] ? list : list.slice(0, LIST_LIMIT));
+const moreBtn = (key, total) => (total > LIST_LIMIT
+  ? `<button class="linkish list-more" data-list-more="${key}" aria-expanded="${!!listMore[key]}">${listMore[key] ? "收起" : `展開更多（共 ${total} 筆）`}</button>` : "");
+const LIST_RENDER = { movers: () => renderMovers(), exdiv: () => renderExdiv(), watch: () => renderWatch() };
+document.addEventListener("click", (e) => {
+  const b = e.target instanceof Element && e.target.closest("[data-list-more]");
+  if (!b || isEditing()) return;
+  const key = b.dataset.listMore, mod = b.closest(".module");
+  listMore[key] = !listMore[key];
+  if (LIST_RENDER[key]) LIST_RENDER[key]();
+  // 收起時，如果模組頂端已經捲出畫面，捲回模組開頭，免得畫面停在一片空白
+  if (!listMore[key] && mod && mod.getBoundingClientRect().top < 0) mod.scrollIntoView({ block: "start" });
+});
+
 function renderMovers() {
   let list = state.market.movers[state.moversKey].slice();
   const srt = state.moversSort;
@@ -1108,7 +1125,9 @@ function renderMovers() {
     return `<th class="${c.left ? "left" : ""}" data-key="${c.key}" aria-sort="${active ? (srt.dir > 0 ? "ascending" : "descending") : "none"}" tabindex="0">
       ${c.label}<span class="arrow">${active ? (srt.dir > 0 ? "↑" : "↓") : ""}</span></th>`;
   }).join("");
-  $("#movers").innerHTML = `<table class="data"><thead><tr>${head}</tr></thead><tbody>${stockRows(list, { showInd: true, rank: true, inst: true })}</tbody></table>`;
+  const total = list.length;
+  list = firstN("movers", list);
+  $("#movers").innerHTML = `<table class="data"><thead><tr>${head}</tr></thead><tbody>${stockRows(list, { showInd: true, rank: true, inst: true })}</tbody></table>${moreBtn("movers", total)}`;
   $$("#movers th").filter((th) => !["rank", "star"].includes(th.dataset.key)).forEach((th) => {
     const go = () => {
       const k = th.dataset.key;
@@ -1127,6 +1146,7 @@ $("#moversSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   state.moversKey = b.dataset.key;
   state.moversSort = null;
+  listMore.movers = false;
   $$("#moversSeg button").forEach((x) => x.setAttribute("aria-pressed", x === b));
   renderMovers();
 });
@@ -1245,7 +1265,7 @@ function renderWatch() {
     <div class="table-wrap watch-table"><table class="data">
       <thead><tr><th class="left" style="width:34px"></th><th class="left">股票</th><th>收盤</th><th>漲跌幅</th>
         <th class="wc-val">成交值</th><th class="wc-fi">外資</th><th class="wc-it">投信</th></tr></thead>
-      <tbody>${list.map((s) => s.missing
+      <tbody>${firstN("watch", list).map((s) => s.missing
         ? `<tr><td class="left">${starBtn(s.code)}</td><td class="left"><span class="code">${esc(s.code)}</span> <span class="faint">今日無交易</span></td><td></td><td></td><td class="wc-val"></td><td class="wc-fi"></td><td class="wc-it"></td></tr>`
         : `<tr data-code="${esc(s.code)}">
           <td class="left">${starBtn(s.code, s.name)}</td>
@@ -1255,13 +1275,13 @@ function renderWatch() {
           <td class="wc-val">${fmt(s.value, 1)}</td>
           <td class="wc-fi ${dirOf(s.fi)}">${signed(s.fi, 2)}</td>
           <td class="wc-it ${dirOf(s.it)}">${signed(s.it, 2)}</td></tr>`).join("")}</tbody>
-    </table></div>`;
+    </table></div>${moreBtn("watch", list.length)}`;
   $$("#watch tr[data-code]").forEach((tr) => { tr.style.cursor = "pointer"; tr.addEventListener("click", () => openStock(tr.dataset.code)); });
 }
 
 $("#navWatch").addEventListener("click", (e) => {
   e.preventDefault();
-  goOverview();
+  goToModule("watch");
   if (layout.hidden.includes("watch")) { layout.hidden = layout.hidden.filter((x) => x !== "watch"); saveLayout(); applyLayout(); }
   const m = $('.module[data-id="watch"]');
   m.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1274,21 +1294,21 @@ $("#navWatch").addEventListener("click", (e) => {
 // 「我的空間」由使用者自己挑選各頁的模組組成。
 // ==========================================================================
 const MODULES = {
-  pulse:   { name: "市場脈搏",       span: 8, page: "overview", desc: "加權指數與近三個月走勢" },
-  radar:   { name: "法人潮汐雷達",   span: 4, page: "overview", desc: "法人資金今天流向哪些產業" },
-  stats:   { name: "重點數據",       span: 12, page: "overview", desc: "櫃買、成交值、市場寬度、法人、融資" },
-  kline:   { name: "加權指數 K 線",  span: 8, rows: 2, page: "overview", desc: "可縮放的日 K 線與 KD／RSI／MACD" },
-  dist:    { name: "漲跌分布",       span: 4, page: "overview", desc: "全市場漲跌幅分布與漲跌停家數" },
-  inst:    { name: "三大法人",       span: 4, page: "overview", desc: "外資、投信、自營商買賣超" },
-  watch:   { name: "我的自選股",     span: 4, page: "overview", desc: "你加星號關注的個股" },
-  heat:    { name: "產業熱力圖",     span: 8, page: "overview", desc: "各產業成交值與漲跌一覽" },
-  exdiv:   { name: "近期除權息",     span: 12, page: "overview", desc: "除權息日、現金股利與殖利率（含 ETF）" },
+  pulse:   { name: "市場脈搏",       span: 8, page: "overview", tab: "market", desc: "加權指數與近三個月走勢" },
+  nightTx: { name: "夜盤台指期",     span: 4, page: "overview", tab: "market", desc: "昨晚期交所盤後交易的台指期，與隔天日盤的對照" },
+  stats:   { name: "重點數據",       span: 12, page: "overview", tab: "market", desc: "櫃買、成交值、市場寬度、法人、融資" },
+  kline:   { name: "加權指數 K 線",  span: 8, rows: 2, page: "overview", tab: "market", desc: "可縮放的日 K 線與 KD／RSI／MACD" },
+  dist:    { name: "漲跌分布",       span: 4, page: "overview", tab: "market", desc: "全市場漲跌幅分布與漲跌停家數" },
+  inst:    { name: "三大法人",       span: 4, page: "overview", tab: "market", desc: "外資、投信、自營商買賣超" },
+  radar:   { name: "法人潮汐雷達",   span: 4, page: "overview", tab: "money", desc: "法人資金今天流向哪些產業" },
+  heat:    { name: "產業熱力圖",     span: 8, page: "overview", tab: "money", desc: "各產業成交值與漲跌一覽" },
+  movers:  { name: "個股排行",       span: 12, page: "overview", tab: "money", desc: "成交值、漲跌幅、法人買賣超排行" },
+  headlines: { name: "重訊頭條",     span: 8, page: "overview", tab: "news", desc: "從公開資訊觀測站重大訊息挑出的重點" },
+  watch:   { name: "我的自選股",     span: 4, page: "overview", tab: "news", desc: "你加星號關注的個股" },
+  exdiv:   { name: "近期除權息",     span: 12, page: "overview", tab: "news", desc: "除權息日、現金股利與殖利率（含 ETF）" },
   flowStream: { name: "資金潮位",   span: 12, page: "flow", desc: "每個產業的資金水位，跟它自己的平常比" },
   flowShift:  { name: "湧入・流出",  span: 6, page: "flow", desc: "成交比重變大、變小最多的產業" },
   flowInst:   { name: "法人潮汐表",  span: 6, page: "flow", desc: "產業 × 20 天的法人買賣超金額" },
-  nightTx: { name: "夜盤台指期",     span: 4, page: "overview", desc: "昨晚期交所盤後交易的台指期，與隔天日盤的對照" },
-  headlines: { name: "重訊頭條",     span: 8, page: "overview", desc: "從公開資訊觀測站重大訊息挑出的重點" },
-  movers:  { name: "個股排行",       span: 12, page: "overview", desc: "成交值、漲跌幅、法人買賣超排行" },
   jnKpis:   { name: "交易成績單",   span: 12, page: "journal", desc: "已實現損益、勝率、盈虧比、平均持有天數" },
   jnList:   { name: "買賣紀錄",     span: 7, page: "journal", desc: "每一筆買進、賣出，加上理由與心得" },
   jnReview: { name: "潮汐復盤",     span: 5, page: "journal", desc: "照計畫 vs 計畫外、各策略標籤、各賣出原因的成績" },
@@ -1363,6 +1383,12 @@ const saveLayout = () => saveBoard(curBoard);
 const spanOf = (id) => layout.span[id] || MODULES[id].span;
 const modEl = (id) => document.querySelector(`.module[data-id="${id}"]`);
 
+// 市場總覽分成三個分頁，網址 #/、#/money、#/news，避免整頁越來越長
+const OV_TABS = [["market", "今日盤勢"], ["money", "資金籌碼"], ["news", "消息行事曆"]];
+let ovTab = "market";
+const ovTabHash = (t) => (t === "market" ? "#/" : `#/${t}`);
+const tabOff = (id) => curBoard === "overview" && MODULES[id].tab && MODULES[id].tab !== ovTab;
+
 function applyLayout() {
   const board = $(BOARDS[curBoard].el);
   $$(":scope > .module", board).forEach((m) => { if (!layout.order.includes(m.dataset.id)) homeEl(m.dataset.id).appendChild(m); });
@@ -1374,19 +1400,28 @@ function applyLayout() {
     m.dataset.span = span;
     m.style.gridRow = MODULES[id].rows && span < 12 ? `span ${MODULES[id].rows}` : "";
     m.hidden = layout.hidden.includes(id);
+    m.classList.toggle("tab-off", tabOff(id));
     $$(".mod-size button", m).forEach((b) => b.setAttribute("aria-pressed", +b.dataset.span === span));
     const hb = $(".mod-hide", m);
     const label = curBoard === "space" ? `移出我的空間：${MODULES[id].name}` : `隱藏 ${MODULES[id].name}`;
     hb.title = curBoard === "space" ? "移出我的空間" : "隱藏模組"; hb.setAttribute("aria-label", label);
   });
-  $("#hiddenChips").innerHTML = layout.hidden.length
-    ? `<span class="faint">已隱藏：</span>${layout.hidden.map((id) => `<button class="chip-btn" data-show="${id}">＋ ${MODULES[id].name}</button>`).join("")}` : "";
+  const hiddenHere = layout.hidden.filter((id) => !tabOff(id));
+  $("#hiddenChips").innerHTML = hiddenHere.length
+    ? `<span class="faint">已隱藏：</span>${hiddenHere.map((id) => `<button class="chip-btn" data-show="${id}">＋ ${MODULES[id].name}</button>`).join("")}` : "";
   $$("#hiddenChips [data-show]").forEach((b) => b.addEventListener("click", () => {
     layout.hidden = layout.hidden.filter((x) => x !== b.dataset.show); saveLayout(); applyLayout();
   }));
   refreshSpaceUI();
 }
-function useBoard(name) { curBoard = name; layout = boards[name]; applyLayout(); }
+function useBoard(name) {
+  if (curBoard !== name) $$(".module.tab-off").forEach((m) => m.classList.remove("tab-off")); // 離開總覽時，模組可能被借到我的空間
+  curBoard = name; layout = boards[name]; applyLayout();
+  if (name === "overview") $$("#ovTabs [data-ovtab]").forEach((a) => {
+    const on = a.dataset.ovtab === ovTab;
+    a.setAttribute("aria-selected", on); a.tabIndex = on ? 0 : -1;
+  });
+}
 
 // ---------- 我的空間 ----------
 const inSpace = (id) => boards.space.order.includes(id);
@@ -2466,6 +2501,7 @@ const PAGES = { overview: "市場總覽", flow: "產業資金流", journal: "交
 const currentPage = () => { const h = location.hash.replace(/^#\//, ""); return /^stock\/[0-9A-Za-z]+/.test(h) ? "stock" : PAGES[h] ? h : "overview"; };
 function route() {
   const pg = currentPage();
+  if (pg === "overview") { const h = location.hash.replace(/^#\//, ""); ovTab = OV_TABS.some(([t]) => t === h) ? h : "market"; }
   $$(".page").forEach((p) => { p.hidden = p.dataset.page !== pg; });
   document.body.dataset.page = pg;
   $$("[data-nav]").forEach((a) => {
@@ -2497,7 +2533,26 @@ function goPage(pg) {
 }
 const goOverview = () => goPage("overview");
 // 跳到某個模組所在的頁面：目前頁面有它就留著，否則回它的原生頁面
-function goToModule(id) { if (!layout.order.includes(id)) goPage(MODULES[id].page); }
+function goToModule(id) {
+  const t = MODULES[id].tab;
+  if (t && (curBoard === "overview" || !layout.order.includes(id))) {
+    if (curBoard !== "overview" || t !== ovTab) { history.pushState(null, "", ovTabHash(t)); route(); }
+    return;
+  }
+  if (!layout.order.includes(id)) goPage(MODULES[id].page);
+}
+// 總覽分頁：點擊與左右方向鍵
+$("#ovTabs").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-ovtab]"); if (!a) return;
+  e.preventDefault();
+  if (a.dataset.ovtab !== ovTab) { history.pushState(null, "", ovTabHash(a.dataset.ovtab)); route(); }
+});
+$("#ovTabs").addEventListener("keydown", (e) => {
+  if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const i = OV_TABS.findIndex(([t]) => t === ovTab), j = (i + (e.key === "ArrowRight" ? 1 : -1) + OV_TABS.length) % OV_TABS.length;
+  history.pushState(null, "", ovTabHash(OV_TABS[j][0])); route();
+  $(`#ovTabs [data-ovtab="${OV_TABS[j][0]}"]`).focus();
+});
 addEventListener("hashchange", route);
 
 // ---------- 新增／編輯一筆買進 ----------
@@ -4632,7 +4687,7 @@ function renderExdiv() {
   if (!list.length) { body.innerHTML = `<div class="faint scr-empty">近期沒有符合的除權息</div>`; return; }
   body.innerHTML = `<div class="table-wrap exdiv-wrap"><table class="data compact exdiv-table">
     <thead><tr><th class="left">日期</th><th class="left">股票</th><th class="left">權息</th><th title="每股現金股利（元）">股利</th><th class="c-hide">配股（股／張）</th><th>殖利率</th><th class="c-hide2">收盤</th></tr></thead>
-    <tbody>${list.slice(0, 40).map((x) => {
+    <tbody>${firstN("exdiv", list.slice(0, 40)).map((x) => {
       const s = byCode.get(x.code), y = s && x.cash ? (x.cash / s.close) * 100 : null, days = dayDiff(today, x.d);
       return `<tr data-exdiv="${esc(x.code)}" tabindex="0">
         <td class="left"><b class="mono">${md(x.d)}</b><div class="code">${days === 0 ? "今天" : days === 1 ? "明天" : `${days} 天後`}</div></td>
@@ -4643,11 +4698,12 @@ function renderExdiv() {
         <td>${y != null ? `<b class="exdiv-y">${fmt(y, 2)}%</b>` : "—"}</td>
         <td class="c-hide2">${s ? fmt(s.close) : "—"}</td></tr>`;
     }).join("")}</tbody></table></div>
-    ${list.length > 40 ? `<div class="faint chips-foot">只列最近 40 筆，共 ${list.length} 筆</div>` : ""}`;
+    ${moreBtn("exdiv", Math.min(list.length, 40))}
+    ${listMore.exdiv && list.length > 40 ? `<div class="faint chips-foot">只列最近 40 筆，共 ${list.length} 筆</div>` : ""}`;
 }
 $("#exdivSeg").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-v]"); if (!b) return;
-  exdivUI.kind = b.dataset.v; $$("#exdivSeg button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderExdiv();
+  exdivUI.kind = b.dataset.v; listMore.exdiv = false; $$("#exdivSeg button").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderExdiv();
 });
 $("#exdivBody").addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-exdiv]");

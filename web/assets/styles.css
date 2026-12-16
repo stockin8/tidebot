@@ -601,6 +601,23 @@ body.grabbing, body.grabbing * { cursor: grabbing !important; user-select: none;
 /* ==========================================================================
    模組化版面 · Module board
    ========================================================================== */
+/* 市場總覽分頁 */
+.ov-tabs { display: flex; gap: 6px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+.ov-tabs a {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 8px 16px 11px; text-decoration: none;
+  color: var(--text-3); font-size: 15.5px; font-weight: 620; border-radius: 10px 10px 0 0; transition: color .2s, background .2s;
+}
+.ov-tabs a small { font-size: 12px; font-weight: 450; color: var(--text-3); opacity: .8; }
+.ov-tabs a:hover { color: var(--text-1); background: var(--inset); }
+.ov-tabs a[aria-selected="true"] { color: var(--text-1); }
+.ov-tabs a[aria-selected="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--brand-grad); }
+.ov-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.module.tab-off { display: none !important; }
+@media (max-width: 640px) {
+  .ov-tabs { gap: 0; margin-bottom: 14px; }
+  .ov-tabs a { flex: 1; align-items: center; padding: 8px 4px 10px; font-size: 14.5px; }
+  .ov-tabs a small { display: none; }
+}
 .board { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; grid-auto-flow: row dense; align-items: stretch; }
 .module { grid-column: span var(--span, 12); min-width: 0; position: relative; display: flex; flex-direction: column; container-type: inline-size; }
 .module > .card, .module > .stats { flex: 1; }
@@ -2252,6 +2269,7 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
 .ev-warn { border-left-color: #ffc14d; } .ev-warn .ev-tag, .an-chip.ev-warn { color: #e0a32e; background: rgba(255,193,77,.14); }
 .ev-ann .ev-tag, .an-chip.ev-ann { color: var(--text-2); background: var(--inset-strong); }
 .ev-more { margin-top: 10px; }
+.list-more { display: block; margin: 10px auto 0; }
 .ev-src { font-size: 12px; margin: 12px 0 0; }
 .an-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .an-next .eyebrow { margin-right: 4px; }
