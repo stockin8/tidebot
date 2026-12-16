@@ -140,6 +140,7 @@ function renderAll() {
   if (holdersWaiting) { holdersWaiting = false; ensureHolders(true); }
   if (flowWaiting) { flowWaiting = false; ensureFlow(true); }
   loadFutures().then(() => { renderNightTx(); renderFutOI(); });
+  loadEvents().then(() => renderHeadlines());
   if (currentPage() === "journal") { renderJournal(); loadDividends().then(() => renderJournal()); }
   if (scrWaiting) { scrWaiting = false; ensureScreener(true); }
   if (stkWaiting) { stkWaiting = false; ensureStockPage(); }
@@ -1286,6 +1287,7 @@ const MODULES = {
   flowShift:  { name: "湧入・流出",  span: 6, page: "flow", desc: "成交比重變大、變小最多的產業" },
   flowInst:   { name: "法人潮汐表",  span: 6, page: "flow", desc: "產業 × 20 天的法人買賣超金額" },
   nightTx: { name: "夜盤台指期",     span: 4, page: "overview", desc: "昨晚期交所盤後交易的台指期，與隔天日盤的對照" },
+  headlines: { name: "重訊頭條",     span: 8, page: "overview", desc: "從公開資訊觀測站重大訊息挑出的重點" },
   movers:  { name: "個股排行",       span: 12, page: "overview", desc: "成交值、漲跌幅、法人買賣超排行" },
   jnKpis:   { name: "交易成績單",   span: 12, page: "journal", desc: "已實現損益、勝率、盈虧比、平均持有天數" },
   jnList:   { name: "買賣紀錄",     span: 7, page: "journal", desc: "每一筆買進、賣出，加上理由與心得" },
@@ -1295,6 +1297,7 @@ const MODULES = {
   pfCurve:    { name: "資產與報酬", span: 6, page: "portfolio", desc: "資產走勢、累計損益、報酬率對照加權指數" },
   pfAlloc: { name: "資產配置",       span: 4, page: "portfolio", desc: "持股的產業與個股占比" },
   pfNotes: { name: "持股動態",       span: 8, page: "portfolio", desc: "持股今天的法人進出與價格事件" },
+  pfEvents: { name: "持股近期事件",  span: 12, page: "portfolio", desc: "持股的除權息、股利、法說會、股東會、處置與重大訊息" },
   pfTable: { name: "持股明細",       span: 12, page: "portfolio", desc: "每檔持股的均價、損益、報酬率" },
   instStreak: { name: "籌碼條碼",     span: 8, page: "inst", desc: "外資、投信連續買賣超，20 天紅綠色條一眼看懂" },
   futOI:      { name: "期貨籌碼",     span: 12, page: "inst", desc: "三大法人台指期未平倉、小台散戶多空比、選擇權 P/C 比" },
@@ -1320,6 +1323,8 @@ const MODULES = {
   stkMargin:  { name: "融資融券",     span: 6, page: "stock", noSpace: true, desc: "資券餘額與散戶溫度" },
   stkHolders: { name: "大戶持股",     span: 6, page: "stock", noSpace: true, desc: "股權分布與千張大戶" },
   stkScreens: { name: "符合的選股條件", span: 6, page: "stock", noSpace: true, desc: "範本與我的策略檢查結果" },
+  stkAnn:     { name: "重大訊息",     span: 6, page: "stock", noSpace: true, desc: "公開資訊觀測站重大訊息與接下來的事件" },
+  stkPosts:   { name: "888 文章",     span: 6, page: "stock", noSpace: true, desc: "方格子 888機器人沙龍提到這檔的文章" },
   track:      { name: "個股追蹤卡",   span: 12, page: "space", desc: "自選幾檔股票，每檔一張小卡：走勢、籌碼、大戶" },
 };
 // 模組的「家」：一般是所屬頁面的版面；我的空間專用的模組平常停在隱藏的停車區
@@ -2269,7 +2274,7 @@ function renderPortfolio() {
     : "記錄你買進的股票、價格與股數，TideBot 會幫你算出均價、市值與損益";
   if (!n) {
     const none = `<p class="faint pf-none">尚無持股紀錄，<button class="linkish" data-pf-add>新增一筆</button>後這裡就會出現資料。</p>`;
-    $("#pfAllocBody").innerHTML = none; $("#pfNotesBody").innerHTML = none; $("#pfTableBody").innerHTML = none;
+    $("#pfAllocBody").innerHTML = none; $("#pfNotesBody").innerHTML = none; $("#pfTableBody").innerHTML = none; $("#pfEventsBody").innerHTML = none;
     $("#pfKpis").innerHTML = `<div class="card pf-empty">
       <div class="watch-empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--brand)"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg></div>
       <h2>${portfolio.length ? "目前沒有持股" : "還沒有持股紀錄"}</h2>
@@ -2360,6 +2365,7 @@ function renderPortfolio() {
   $("#pfNotesBody").innerHTML = `          ${notes.length ? `<ul class="pf-notes">${notes.map((x) => `<li class="tone-${x.tone}"><span class="pf-note-tag">${x.tag}</span><span>${x.text}</span></li>`).join("")}</ul>`
             : `<p class="faint">今天你的持股沒有特別的法人進出或價格事件。</p>`}
 `;
+  renderPfEvents(pos);
   $("#pfTableBody").innerHTML = `        <div class="table-wrap pf-table"><table class="data">
           <thead><tr>${pfTh("name", "股票", "left")}${pfTh("shares", "股數")}${pfTh("avg", "均價")}${pfTh("close", "現價")}${pfTh("day", "今日")}${pfTh("mv", "市值")}${pfTh("cost", "成本", "pc-cost")}${pfTh("pnl", "未實現損益")}${pfTh("pnlPct", "報酬率")}${pfTh("div", "現金股利", "pc-div")}${pfTh("mv", "占比", "pc-w", true)}${pfTh("fi", "外資（億）", "pc-inst")}${pfTh("it", "投信（億）", "pc-inst")}<th></th></tr></thead>
           <tbody>${pfSorted(pos).map((p) => `<tr data-pf-row="${esc(p.code)}" tabindex="0" title="點一下查看 ${esc(p.name)} 個股資訊">
@@ -3857,7 +3863,7 @@ function renderScrResults(list) {
 // 行情與 K 線：data/stocks/代號.json（發佈時由每日行情產生）；籌碼、大戶、選股沿用各自的資料
 // 這頁的模組跟著「目前看的股票」，所以不能加入我的空間
 // ==========================================================================
-const STOCK_MODULES = ["stkKline", "stkInfo", "stkFund", "stkChips", "stkMargin", "stkHolders", "stkScreens"];
+const STOCK_MODULES = ["stkKline", "stkInfo", "stkFund", "stkChips", "stkMargin", "stkHolders", "stkScreens", "stkAnn", "stkPosts"];
 const STK = { code: null, data: null, win: null, hover: null, drag: null, token: 0, sub: "vol", vp: false };
 const stockCode = () => (location.hash.match(/^#\/stock\/([0-9A-Za-z]+)/) || [])[1] || null;
 let stkWaiting = false;
@@ -3887,7 +3893,9 @@ function ensureStockPage() {
       if (token !== STK.token) return; // 已經換成別檔
       STK.data = d;
       renderStkKline(); renderStkInfo(m);
+      Promise.all([loadEvents(), loadExdiv(), loadAlerts()]).then(() => { if (token === STK.token) renderStkAnn(m); });
     });
+  loadPosts().then(() => { if (token === STK.token) renderStkPosts(m); });
   loadValuation().then(() => { if (token === STK.token && STK.data !== null) renderStkInfo(m); });
   Promise.all([loadRevenue(), loadFin()]).then(() => { if (token === STK.token) renderStkFund(m); });
   loadChips().then(() => { if (token === STK.token) { renderStkChips(m); renderStkMargin(m); } }).catch(() => { $("#stkChipsBody").innerHTML = `<div class="faint">籌碼資料讀取失敗</div>`; });
@@ -4950,6 +4958,15 @@ const HELP = {
     "只算今天有成交的普通股，不含 ETF",
     "漲幅、跌幅相同時，成交值大的排前面",
     "外資、投信金額＝買賣超股數 × 收盤價（估算，億元）"] },
+  headlines: { t: "怎麼看重訊頭條？", rows: [
+    "從最新一個發言日（通常是前一天）的重大訊息裡，挑出比較值得注意的公告，例如暫停交易、資安事件、併購、澄清報導、自結損益",
+    "同一家公司同一類的公告合併成一列；點一列到個股頁看完整說明與原文",
+    "這是公司自己發布的公告，不是新聞報導，也不代表利多或利空"],
+    calc: [
+    "依主旨關鍵字分類；法說會、子公司取得資產、背書保證、捐贈等例行公告不列為頭條（按「全部」可以看到）",
+    "排序：類別權重（交易異動、突發事件、併購合作最高）＋公司成交值排名",
+    "重大訊息開放資料只給前一個發言日，上市、上櫃各自取最新一天",
+    "資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）"] },
   nightTx: { t: "怎麼看夜盤台指期？", rows: [
     "期交所 15:00～隔天 05:00 的盤後交易，算在下一個交易日",
     "下方小圖：藍紫柱＝夜盤潮差，橘柱＝隔天日盤實際漲跌",
@@ -5222,6 +5239,31 @@ const HELP = {
     "股利：下一次除息預計可領＝除息日前一天持有的股數 × 每股現金股利",
     "集中度：最大產業占總市值 60% 以上時提醒",
     "另外也會列出漲跌停、處置股、注意股與該補登的配股"] },
+  pfEvents: { t: "怎麼看持股近期事件？", rows: [
+    "把你持股接下來會發生、和最近發生的事排成時間軸，不用一檔一檔去查",
+    "「接下來」由近到遠，「最近」是過去 14 天，由新到舊；點股票名稱看個股",
+    "上方的按鈕可以只看某一類事件"],
+    calc: [
+    "除權息：證交所、櫃買中心除權除息預告表；金額還沒公告時標示「待公告」",
+    "股利公告：上市公司近 120 天的董事會股利決議（現金＝盈餘＋公積發放的現金，元／股）",
+    "法說會：重大訊息裡的法人說明會公告（符合條款第 12 款），解析日期、時間、地點",
+    "股東會：證交所、櫃買中心股東會公告",
+    "處置、注意股：證交所、櫃買中心公布的處置期間與注意交易資訊",
+    "重大訊息：最近一個發言日的重大訊息主旨；完整內容在個股頁的「重大訊息」",
+    "資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）"] },
+  stkAnn: { t: "怎麼看重大訊息？", rows: [
+    "上方是這檔接下來的事件（除權息、法說會、股東會、處置）",
+    "下方是公司在公開資訊觀測站發布的重大訊息，點一則展開說明，再點連結看原文"],
+    calc: [
+    "重大訊息的開放資料每天只給前一個發言日，本站從 2026/12/15 開始每天累積，最多列出最近 40 則",
+    "說明欄過長時只保留前 800 字，完整內容以公開資訊觀測站為準",
+    "資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）"] },
+  stkPosts: { t: "怎麼看 888 文章？", rows: [
+    "方格子「888機器人」沙龍裡提到這檔股票的文章，點標題到方格子閱讀",
+    "付費文章需要訂閱沙龍才能看全文"],
+    calc: [
+    "文章裡寫「名稱（代號）」、標題出現股票名稱，或文章標籤是股票名稱，就算提到這檔",
+    "每天盤後更新，最多列出最近 12 篇"] },
   pfTable: { t: "怎麼看持股明細？", rows: [
     "每檔持股一列；點欄位標題排序，點一列管理買賣紀錄"],
     calc: [
@@ -5639,4 +5681,212 @@ load();
   btn.addEventListener("pointerleave", () => { if (bubble.hidden) setFace("happy"); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && !bubble.hidden) open(false); });
   document.addEventListener("pointerdown", (e) => { if (!bubble.hidden && !(e.target instanceof Element && e.target.closest("#tidebot"))) open(false); });
+}
+
+
+// ==========================================================================
+// 持股近期事件、個股重大訊息（data/events.json）與 888 文章（data/posts.json）
+// ==========================================================================
+let eventsPromise = null, postsPromise = null;
+function loadEvents() {
+  if (!eventsPromise) eventsPromise = fetch("data/events.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+    state.events = j || { calls: {}, meetings: {}, divs: {}, ann: [] };
+    return state.events;
+  });
+  return eventsPromise;
+}
+function loadPosts() {
+  if (!postsPromise) postsPromise = fetch("data/posts.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+    state.posts = j || { by: {}, latest: [], url: "https://vocus.cc/salon/stockin8" };
+    return state.posts;
+  });
+  return postsPromise;
+}
+const EV_KINDS = {
+  exdiv:  { tag: "除權息",   grp: "div" },
+  div:    { tag: "股利公告", grp: "div" },
+  call:   { tag: "法說會",   grp: "call" },
+  meet:   { tag: "股東會",   grp: "meet" },
+  alert:  { tag: "處置",     grp: "warn" },
+  notice: { tag: "注意股",   grp: "warn" },
+  ann:    { tag: "重大訊息", grp: "ann" },
+};
+const EV_GROUPS = [["all", "全部"], ["div", "股利"], ["call", "法說會"], ["meet", "股東會"], ["warn", "處置／注意"], ["ann", "重大訊息"]];
+const pfEvUI = { grp: "all", more: false };
+const evNum = (v) => (+v).toLocaleString("zh-TW", { maximumFractionDigits: 4 });
+// 一組股票代號的事件：{ d, kind, code, text, sub }
+function eventsFor(codes) {
+  const set = new Set(codes), out = [];
+  const ev = state.events || {}, today = exToday();
+  for (const x of state.exdiv?.items || []) {
+    if (!set.has(x.code)) continue;
+    const parts = [];
+    if (x.cash != null && x.cash > 0) parts.push(`現金 ${evNum(x.cash)} 元`);
+    if (x.stock != null && x.stock > 0) parts.push(`配股 ${evNum(x.stock)} 元`);
+    out.push({ d: x.d, kind: "exdiv", code: x.code, text: `除${x.kind}${parts.length ? " · " + parts.join("、") : x.pending ? " · 金額待公告" : ""}` });
+  }
+  for (const c of set) {
+    for (const [d, tm, place, note] of ev.calls?.[c] || []) out.push({ d, kind: "call", code: c, text: [tm, place].filter(Boolean).join(" · ") || "法人說明會", sub: note });
+    for (const [d, kind, place] of ev.meetings?.[c] || []) out.push({ d, kind: "meet", code: c, text: `股東${kind || "會"}${place ? " · " + place : ""}` });
+    const dv = ev.divs?.[c];
+    if (dv) {
+      const [d, cash, stock, prog] = dv, parts = [];
+      if (cash) parts.push(`現金 ${evNum(cash)} 元`);
+      if (stock) parts.push(`股票 ${evNum(stock)} 元`);
+      out.push({ d, kind: "div", code: c, text: `${prog || "董事會決議"} · ${parts.join("、")}` });
+    }
+    const dp = state.alerts?.disposal.get(c);
+    if (dp && dp.e >= today) out.push({ d: dp.s, kind: "alert", code: c, text: `處置期間 ${md(dp.s)}～${md(dp.e)}${dp.m ? " · " + dp.m : ""}`, sub: dp.why });
+    const nt = state.alerts?.notice.get(c);
+    if (nt && state.alerts.date) out.push({ d: state.alerts.date, kind: "notice", code: c, text: nt });
+  }
+  for (const [d, tm, c, title] of ev.ann || []) if (set.has(c)) out.push({ d, kind: "ann", code: c, text: title, sub: tm });
+  return out;
+}
+function evWhen(d, today) {
+  const n = Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
+  return n === 0 ? "今天" : n === 1 ? "明天" : n === -1 ? "昨天" : n > 0 ? `${n} 天後` : `${-n} 天前`;
+}
+function renderPfEvents(pos) {
+  const body = $("#pfEventsBody");
+  if (!body) return;
+  if (!state.events || !state.exdiv || !state.alerts) {
+    Promise.all([loadEvents(), loadExdiv(), loadAlerts()]).then(() => renderPfEvents(pos));
+    return;
+  }
+  const names = new Map(pos.map((p) => [p.code, p.name]));
+  const today = exToday();
+  const since = new Date(Date.parse(today) - 14 * 86400000).toISOString().slice(0, 10);
+  const all = eventsFor([...names.keys()]).filter((x) => x.d >= since);
+  const counts = Object.fromEntries(EV_GROUPS.map(([g]) => [g, g === "all" ? all.length : all.filter((x) => EV_KINDS[x.kind].grp === g).length]));
+  const list = pfEvUI.grp === "all" ? all : all.filter((x) => EV_KINDS[x.kind].grp === pfEvUI.grp);
+  const next = list.filter((x) => x.d >= today).sort((a, b) => a.d.localeCompare(b.d));
+  const past = list.filter((x) => x.d < today).sort((a, b) => b.d.localeCompare(a.d));
+  const LIMIT = 30;
+  let shown = 0;
+  const section = (title, items) => {
+    if (!items.length) return "";
+    const days = [];
+    for (const x of items) {
+      if (!pfEvUI.more && shown >= LIMIT) break;
+      shown++;
+      if (!days.length || days[days.length - 1].d !== x.d) days.push({ d: x.d, items: [] });
+      days[days.length - 1].items.push(x);
+    }
+    if (!days.length) return "";
+    return `<div class="ev-sec">${title}</div>${days.map(({ d, items: its }) => `
+      <div class="ev-day${d === today ? " is-today" : ""}">
+        <div class="ev-date"><b>${md(d)}</b><span>週${WEEK[new Date(d + "T00:00:00+08:00").getDay()]} · ${evWhen(d, today)}</span></div>
+        <ul class="ev-list">${its.map((x) => `<li class="ev-item ev-${EV_KINDS[x.kind].grp}">
+          <span class="ev-tag">${EV_KINDS[x.kind].tag}</span>
+          <button class="ev-name linkish" data-pf-row="${esc(x.code)}" title="查看 ${esc(names.get(x.code) || x.code)} 個股資訊">${esc(names.get(x.code) || x.code)}</button>
+          <span class="ev-text">${esc(x.text)}${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span>
+        </li>`).join("")}</ul>
+      </div>`).join("")}`;
+  };
+  const total = next.length + past.length;
+  body.innerHTML = `
+    <div class="seg ev-seg" role="group" aria-label="事件類別">${EV_GROUPS.map(([g, label]) => `<button data-evgrp="${g}" aria-pressed="${pfEvUI.grp === g}"${counts[g] || g === "all" ? "" : " disabled"}>${label}${counts[g] ? ` <small>${counts[g]}</small>` : ""}</button>`).join("")}</div>
+    ${total ? `<div class="ev">${section("接下來", next)}${section("最近 14 天", past)}</div>
+      ${total > LIMIT ? `<button class="linkish ev-more" data-evmore>${pfEvUI.more ? "收起" : `顯示全部 ${total} 件`}</button>` : ""}`
+      : `<p class="faint">你的持股最近 14 天和接下來都沒有${pfEvUI.grp === "all" ? "" : "這類"}事件。</p>`}
+    <p class="ev-src faint">資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）· 日期以公告為準</p>`;
+  $$("[data-evgrp]", body).forEach((b) => b.addEventListener("click", () => { pfEvUI.grp = b.dataset.evgrp; pfEvUI.more = false; renderPfEvents(pos); }));
+  const more = $("[data-evmore]", body);
+  if (more) more.addEventListener("click", () => { pfEvUI.more = !pfEvUI.more; renderPfEvents(pos); });
+}
+
+// 個股頁：重大訊息（接下來的事件＋公開資訊觀測站重大訊息）
+const ANN_TAG = { "第12款": "法說會" };
+function mopsAnnUrl(code, d) {
+  const y = +d.slice(0, 4) - 1911, mo = +d.slice(5, 7);
+  return `https://mopsov.twse.com.tw/mops/web/ajax_t05st01?encodeURIComponent=1&step=1&firstin=1&off=1&queryName=co_id&inpuType=co_id&TYPEK=all&co_id=${encodeURIComponent(code)}&year=${y}&month=${mo}`;
+}
+function renderStkAnn(m) {
+  const body = $("#stkAnnBody");
+  if (!body) return;
+  const today = exToday();
+  const next = eventsFor([m.code]).filter((x) => x.d >= today && x.kind !== "ann").sort((a, b) => a.d.localeCompare(b.d)).slice(0, 6);
+  const an = STK.data?.an || [];
+  $("#stkAnnBodySub").textContent = `公開資訊觀測站重大訊息 · ${an.length ? `最近 ${an.length} 則` : "本站從 2026/12/15 開始累積"}`;
+  body.innerHTML = `
+    ${next.length ? `<div class="an-next"><span class="eyebrow">接下來</span>${next.map((x) => `<span class="an-chip ev-${EV_KINDS[x.kind].grp}" title="${esc(x.text)}${x.sub ? " · " + esc(x.sub) : ""}"><b>${md(x.d)}</b>${EV_KINDS[x.kind].tag}</span>`).join("")}</div>` : ""}
+    ${an.length ? `<div class="an-list">${an.map(([d, tm, title, clause, desc]) => {
+      const tag = ANN_TAG[(clause || "").replace(/\s/g, "")];
+      return `<details class="an-item">
+        <summary><span class="an-date">${md(d)} <small>${esc(tm)}</small></span>${tag ? `<span class="an-tag">${tag}</span>` : ""}<span class="an-title">${esc(title)}</span></summary>
+        <div class="an-desc">${esc(desc || "（沒有說明）")}</div>
+        <a class="linkish an-link" href="${mopsAnnUrl(m.code, d)}" target="_blank" rel="noopener">到公開資訊觀測站看 ${md(d).split("/")[0]} 月的重大訊息原文 ↗</a>
+      </details>`;
+    }).join("")}</div>` : `<p class="faint">最近沒有重大訊息。本站從 2026/12/15 開始每天累積，之後會越來越完整。</p>`}
+    <p class="ev-src faint">資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）· 內容以公開資訊觀測站為準</p>`;
+}
+
+// 個股頁：888 文章（方格子沙龍）
+function renderStkPosts(m) {
+  const body = $("#stkPostsBody");
+  if (!body) return;
+  const p = state.posts || {};
+  const list = p.by?.[m.code] || [];
+  const salon = p.url || "https://vocus.cc/salon/stockin8";
+  $("#stkPostsBodySub").textContent = list.length ? `方格子「888機器人」沙龍 · 提到 ${m.name} 的 ${list.length} 篇文章` : "方格子「888機器人」沙龍";
+  body.innerHTML = `
+    ${list.length ? `<div class="po-list">${list.map(([id, d, title]) => `
+      <a class="po-item" href="https://vocus.cc/article/${esc(id)}" target="_blank" rel="noopener">
+        <span class="po-date">${md(d)}</span><span class="po-title">${esc(title)}</span><span class="po-go" aria-hidden="true">↗</span>
+      </a>`).join("")}</div>` : `<p class="faint">888機器人沙龍最近還沒有提到 ${esc(m.name)} 的文章。</p>`}
+    <a class="linkish po-salon" href="${esc(salon)}" target="_blank" rel="noopener">到 888機器人沙龍看更多文章 ↗</a>`;
+}
+
+
+// 市場總覽：重訊頭條（從最新一天的重大訊息挑重點，分類在 pipeline/fetch_events.py）
+const HL_WEIGHT = { "交易異動": 6, "突發事件": 6, "併購合作": 5, "澄清報導": 4, "財報更正": 4, "營運數字": 3, "庫藏股": 3, "人事": 3, "股利": 3, "訴訟裁罰": 3, "籌資": 2 };
+const HL_TONE = { "交易異動": "warn", "突發事件": "warn", "訴訟裁罰": "warn", "財報更正": "warn", "併購合作": "call", "澄清報導": "meet", "營運數字": "div", "股利": "div", "庫藏股": "div" };
+const hlUI = { cat: "top", more: false };
+function renderHeadlines() {
+  const body = $("#headlinesBody");
+  if (!body || !state.market) return;
+  const ann = state.events?.ann || [];
+  const byCode = new Map(state.market.stocks.map((x) => [x.code, x]));
+  const rank = new Map([...state.market.stocks].sort((a, b) => (b.value || 0) - (a.value || 0)).map((x, i) => [x.code, i]));
+  const N = rank.size || 1;
+  // 同一家、同一類合併成一列
+  const groups = new Map();
+  for (const [d, tm, code, title, cat] of ann) {
+    const key = `${code}|${cat || "其他"}`;
+    if (!groups.has(key)) groups.set(key, { d, tm, code, cat: cat || "", titles: [] });
+    groups.get(key).titles.push(title);
+  }
+  const all = [...groups.values()].map((g) => ({ ...g, score: (HL_WEIGHT[g.cat] || 0) + 2 * (1 - (rank.has(g.code) ? rank.get(g.code) / N : 1)) }));
+  const top = all.filter((g) => g.cat).sort((a, b) => b.score - a.score);
+  const cats = Object.keys(HL_WEIGHT).filter((c) => top.some((g) => g.cat === c));
+  const list = hlUI.cat === "top" ? top : hlUI.cat === "all" ? [...all].sort((a, b) => (b.d + b.tm).localeCompare(a.d + a.tm)) : top.filter((g) => g.cat === hlUI.cat);
+  const LIMIT = 10;
+  const shown = hlUI.more ? list : list.slice(0, LIMIT);
+  const days = [...new Set(ann.map((a) => a[0]))].sort();
+  $("#headlinesSub").textContent = ann.length
+    ? `重大訊息 ${days.map(md).join("、")} 發言 · 共 ${ann.length} 則，挑出 ${top.length} 則重點`
+    : "公開資訊觀測站重大訊息";
+  if (!ann.length) { body.innerHTML = `<p class="faint">今天還沒有重大訊息資料。</p>`; return; }
+  body.innerHTML = `
+    <div class="seg ev-seg" role="group" aria-label="頭條類別">
+      <button data-hlcat="top" aria-pressed="${hlUI.cat === "top"}">重點 <small>${top.length}</small></button>
+      ${cats.map((c) => `<button data-hlcat="${c}" aria-pressed="${hlUI.cat === c}">${c} <small>${top.filter((g) => g.cat === c).length}</small></button>`).join("")}
+      <button data-hlcat="all" aria-pressed="${hlUI.cat === "all"}">全部 <small>${ann.length}</small></button>
+    </div>
+    <ul class="hl-list">${shown.map((g) => {
+      const s = byCode.get(g.code);
+      return `<li><button class="hl-item ev-${HL_TONE[g.cat] || "ann"}" data-hl-code="${esc(g.code)}" title="到 ${esc(s?.name || g.code)} 個股頁看重大訊息全文">
+        <span class="ev-tag">${esc(g.cat || "其他")}</span>
+        <span class="hl-who"><b>${esc(s?.name || g.code)}</b><small>${esc(g.code)}</small></span>
+        <span class="hl-title">${esc(g.titles[0])}${g.titles.length > 1 ? `<small>還有 ${g.titles.length - 1} 則同類公告</small>` : ""}</span>
+        <span class="hl-time">${md(g.d)} ${esc(g.tm)}</span>
+      </button></li>`;
+    }).join("")}</ul>
+    ${list.length > LIMIT ? `<button class="linkish ev-more" data-hlmore>${hlUI.more ? "收起" : `顯示全部 ${list.length} 列`}</button>` : ""}
+    <p class="ev-src faint">公司自己發布的公告，不是新聞、也不代表利多利空 · 資料來源：臺灣證券交易所、證券櫃檯買賣中心 OpenAPI（政府資料開放授權條款第 1 版）</p>`;
+  $$("[data-hlcat]", body).forEach((b) => b.addEventListener("click", () => { hlUI.cat = b.dataset.hlcat; hlUI.more = false; renderHeadlines(); }));
+  $$("[data-hl-code]", body).forEach((b) => b.addEventListener("click", () => { location.hash = `#/stock/${b.dataset.hlCode}`; }));
+  const more = $("[data-hlmore]", body);
+  if (more) more.addEventListener("click", () => { hlUI.more = !hlUI.more; renderHeadlines(); });
 }

@@ -3,7 +3,8 @@
 在發佈網站前執行（GitHub Actions 的「發佈網站」流程），產生的檔案只放進網站、不進版本庫。
 本機開發時也可以手動執行一次：python pipeline/build_stocks.py
 格式：{"t": [日期…], "o": [開…], "h": [高…], "l": [低…], "c": [收…], "v": [成交張數…],
-       "ct": [有籌碼資料的日期…], "fi": [外資買賣超張數…], "it": [投信…], "mb": [融資餘額張數…]}
+       "ct": [有籌碼資料的日期…], "fi": [外資買賣超張數…], "it": [投信…], "mb": [融資餘額張數…],
+       "an": [[發言日, 時間, 主旨, 符合條款, 說明], …最近 40 則重大訊息，新到舊]}
 """
 from __future__ import annotations
 
@@ -32,8 +33,11 @@ def main():
         shutil.rmtree(DST)
     DST.mkdir(parents=True)
     chips = load_chip_days()
+    ann = load_ann()
     for code, s in series.items():
         out = dict(s)
+        if code in ann:
+            out["an"] = ann[code]
         if chips:
             out["ct"] = [d for d, _ in chips]
             out["fi"] = [round(day["inst"][code][0] / 1000) if code in day.get("inst", {}) else None for _, day in chips]
@@ -44,6 +48,18 @@ def main():
     build_tech(series)
     build_flow(series)
     return 0
+
+
+def load_ann(limit: int = 40) -> dict[str, list]:
+    """pipeline/ann/ 每月累積的重大訊息（fetch_events.py），依代號分組、新到舊。"""
+    out: dict[str, list] = {}
+    for p in sorted((ROOT / "pipeline" / "ann").glob("[0-9]" * 6 + ".json"), reverse=True):
+        for d, t, code, title, clause, _fact, desc in json.loads(p.read_text(encoding="utf-8")):
+            if len(out.setdefault(code, [])) < limit:
+                out[code].append([d, t, title, clause, desc])
+    for v in out.values():
+        v.sort(key=lambda a: (a[0], a[1]), reverse=True)
+    return out
 
 
 def load_chip_days() -> list[tuple[str, dict]]:

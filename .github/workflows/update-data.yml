@@ -39,9 +39,9 @@ jobs:
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -129,6 +129,17 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python pipeline/fetch_financials.py || echo "::warning::季報這次沒有更新"
 
+      - name: 更新個股事件（重大訊息、法說會、股東會、股利）
+        env:
+          TZ: Asia/Taipei
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_events.py || echo "::warning::個股事件這次沒有更新"
+
+      - name: 更新方格子文章索引
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python pipeline/fetch_vocus.py || echo "::warning::方格子文章索引這次沒有更新"
+
       - name: 更新休市日曆
         env:
           PYTHONIOENCODING: utf-8
@@ -137,7 +148,7 @@ jobs:
       - name: 提交資料更新
         id: commit
         run: |
-          paths="web/data pipeline/cache pipeline/history pipeline/chips pipeline/holders pipeline/ohlc pipeline/divcache.json pipeline/revenue pipeline/fin"
+          paths="web/data pipeline/cache pipeline/history pipeline/chips pipeline/holders pipeline/ohlc pipeline/divcache.json pipeline/revenue pipeline/fin pipeline/ann pipeline/vocus.json"
           if [ -z "$(git status --porcelain -- $paths)" ]; then
             echo "資料沒有變動，不需要提交。"
             echo "changed=false" >> "$GITHUB_OUTPUT"

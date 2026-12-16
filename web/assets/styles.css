@@ -2229,3 +2229,73 @@ html.modal-open body { padding-right: var(--sbw, 0px); }
 .fd-foot b { font-family: var(--mono); }
 @media (max-width: 640px) { .fd-table th:nth-child(n+5), .fd-table td:nth-child(n+5) { display: none; } .fd-table td, .fd-table th { padding-left: 6px; padding-right: 6px; } }
 @media (max-width: 640px) { #stkFundBody .fd-table { min-width: 0; width: 100%; font-size: 13px; } #stkFundBody .fd-table td, #stkFundBody .fd-table th { padding-left: 4px; padding-right: 4px; white-space: nowrap; } }
+
+/* ---------- 持股近期事件、個股重大訊息、888 文章 ---------- */
+.ev-seg { margin-bottom: 14px; flex-wrap: wrap; }
+.ev-seg small { opacity: .7; margin-left: 2px; }
+.ev-sec { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3, var(--text-2)); margin: 14px 0 8px; }
+.ev-sec:first-child { margin-top: 0; }
+.ev-day { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ev-day.is-today .ev-date b { color: var(--brand); }
+.ev-date { display: flex; flex-direction: column; gap: 2px; }
+.ev-date b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.ev-date span { font-size: 12px; color: var(--text-2); }
+.ev-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ev-item { display: flex; align-items: baseline; gap: 10px; font-size: 14px; line-height: 1.55; padding-left: 10px; border-left: 3px solid var(--flat); }
+.ev-tag { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--inset-strong); color: var(--text-2); }
+.ev-name { flex: none; font-weight: 700; }
+.ev-text { min-width: 0; color: var(--text-2); }
+.ev-text small { display: block; font-size: 12.5px; opacity: .85; }
+.ev-div { border-left-color: var(--up); } .ev-div .ev-tag, .an-chip.ev-div { color: var(--up); background: var(--up-soft); }
+.ev-call { border-left-color: var(--brand); } .ev-call .ev-tag, .an-chip.ev-call { color: var(--brand); background: var(--brand-soft); }
+.ev-meet { border-left-color: #60a5fa; } .ev-meet .ev-tag, .an-chip.ev-meet { color: #60a5fa; background: rgba(96,165,250,.13); }
+.ev-warn { border-left-color: #ffc14d; } .ev-warn .ev-tag, .an-chip.ev-warn { color: #e0a32e; background: rgba(255,193,77,.14); }
+.ev-ann .ev-tag, .an-chip.ev-ann { color: var(--text-2); background: var(--inset-strong); }
+.ev-more { margin-top: 10px; }
+.ev-src { font-size: 12px; margin: 12px 0 0; }
+.an-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.an-next .eyebrow { margin-right: 4px; }
+.an-chip { font-size: 12.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; display: inline-flex; gap: 6px; }
+.an-list { display: flex; flex-direction: column; max-height: 420px; overflow: auto; }
+.an-item { border-top: 1px solid var(--line); }
+.an-item summary { display: flex; align-items: baseline; gap: 10px; padding: 9px 2px; cursor: pointer; list-style: none; font-size: 14px; line-height: 1.5; }
+.an-item summary::-webkit-details-marker { display: none; }
+.an-item summary:hover .an-title { color: var(--brand); }
+.an-date { flex: none; width: 82px; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 13px; }
+.an-date small { opacity: .75; }
+.an-tag { flex: none; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 6px; color: var(--brand); background: var(--brand-soft); }
+.an-title { min-width: 0; }
+.an-desc { white-space: pre-wrap; font-size: 13px; line-height: 1.7; color: var(--text-2); background: var(--inset); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; }
+.an-link { display: inline-block; font-size: 13px; margin: 0 0 10px; }
+.po-list { display: flex; flex-direction: column; }
+.po-item { display: flex; align-items: baseline; gap: 12px; padding: 10px 2px; border-top: 1px solid var(--line); color: inherit; text-decoration: none; font-size: 14px; line-height: 1.5; }
+.po-item:hover .po-title { color: var(--brand); }
+.po-date { flex: none; width: 46px; font-variant-numeric: tabular-nums; color: var(--text-2); font-size: 13px; }
+.po-title { flex: 1; min-width: 0; }
+.po-go { flex: none; color: var(--text-2); }
+.po-salon { display: inline-block; margin-top: 12px; font-size: 13px; }
+@media (max-width: 640px) {
+  .ev-day { grid-template-columns: 1fr; gap: 6px; }
+  .ev-date { flex-direction: row; align-items: baseline; gap: 8px; }
+  .ev-item { flex-wrap: wrap; gap: 4px 8px; }
+  .an-date { width: auto; }
+}
+
+/* ---------- 今日頭條 ---------- */
+.hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hl-item { width: 100%; display: grid; grid-template-columns: auto 96px 1fr auto; align-items: baseline; gap: 12px; padding: 10px 4px 10px 10px; border: 0; border-top: 1px solid var(--line); border-left: 3px solid var(--flat); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hl-list li:first-child .hl-item { border-top: 0; }
+.hl-item:hover .hl-title { color: var(--brand); }
+.hl-item.ev-ann { border-left-color: var(--line); }
+.hl-item .ev-tag { justify-self: start; }
+.hl-who { display: flex; flex-direction: column; min-width: 0; }
+.hl-who b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-who small { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.hl-title { min-width: 0; font-size: 14px; line-height: 1.55; }
+.hl-title small { display: block; font-size: 12px; color: var(--text-2); }
+.hl-time { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) {
+  .hl-item { grid-template-columns: auto 1fr; gap: 4px 10px; }
+  .hl-title { grid-column: 1 / -1; }
+  .hl-time { grid-column: 1 / -1; }
+}

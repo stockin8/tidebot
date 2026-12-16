@@ -27,7 +27,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       # 指定 main：被資料更新呼叫時，要拿到剛推上去的最新資料，而不是觸發當下的舊版本
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
       # GitHub Pages 會讓瀏覽器快取 CSS／JS 約 10 分鐘；網址加上版本號，新版一發佈就會重新下載
@@ -39,17 +39,17 @@ jobs:
       # 每檔股票的 K 線歷史檔在這裡從每日行情產生，只放進網站、不進版本庫
       - name: 產生個股歷史檔
         run: PYTHONIOENCODING=utf-8 python3 pipeline/build_stocks.py
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web
       # GitHub Pages 偶爾會暫時故障（例如找不到剛上傳的檔案），等一分鐘再試一次
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         continue-on-error: true
       - name: 等待後重試
         if: steps.deployment.outcome == 'failure'
         run: sleep 60
       - id: retry
         if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
