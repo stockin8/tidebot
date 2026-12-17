@@ -63,7 +63,8 @@ def iso(d: str) -> str:
 
 
 def main():
-    end = date.today()
+    # 用台北時間的「今天」：GitHub 排程機器是 UTC，早上 8 點前 date.today() 還是昨天，會漏掉今天凌晨收盤的夜盤
+    end = datetime.now(TPE).date()
     start = end - timedelta(days=int(DAYS * 1.6))
     days: dict[str, dict] = {}
 
