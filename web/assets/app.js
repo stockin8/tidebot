@@ -1,7 +1,10 @@
 // TideBot 潮汐機器人 — 市場總覽
 // 純前端：讀取資料管線產生的靜態 JSON，不需要後端。
 
-const $ = (s, el = document) => el.querySelector(s);
+// 會員模式（member.js）：先登入、把雲端個人資料寫回 localStorage，再開始讀取
+if (window.tbMemberReady) await window.tbMemberReady;
+
+const $ =(s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 const state = {

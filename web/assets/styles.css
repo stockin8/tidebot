@@ -2366,3 +2366,37 @@ body.side-collapsed .xi-panel { left: calc(100% + 12px); }
   .xi-panel { position: fixed; left: 10px; right: 10px; bottom: 164px; width: auto; max-height: calc(100vh - 220px); border-radius: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .xi-panel { animation: none; } }
+
+/* ---------- 會員登入（member.js） ---------- */
+.mb-locked body > :not(.mb-gate):not(script) { visibility: hidden; }
+.mb-gate {
+  position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 20px;
+  background: radial-gradient(1200px 600px at 50% -10%, rgba(111,124,255,.25), transparent), var(--bg, #0b0d1a);
+}
+.mb-card {
+  width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 28px 26px;
+  background: var(--card-solid, #12152a); border: 1px solid var(--line-strong, #262b4d); border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.35); color: var(--text-1, #f5f7ff);
+}
+.mb-brand { font-size: 14px; color: var(--text-3, #a4acc8); }
+.mb-brand b { background: var(--brand-grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 17px; margin-right: 4px; }
+.mb-card h1 { margin: 0; font-size: 22px; }
+.mb-sub { margin: 0; font-size: 14px; line-height: 1.7; color: var(--text-3, #a4acc8); }
+.mb-card input[name=code] {
+  font: 600 20px/1.2 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .12em; padding: 12px 14px; border-radius: 12px;
+  background: var(--inset-strong, #181c36); color: inherit; border: 1px solid var(--line-strong, #262b4d);
+}
+.mb-card input[name=code]:focus { outline: 2px solid var(--brand, #8b8dff); outline-offset: 1px; }
+.mb-show { font-size: 13px; color: var(--text-3, #a4acc8); display: flex; gap: 6px; align-items: center; }
+.mb-card button {
+  padding: 12px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; cursor: pointer; color: #fff; background: var(--brand-grad);
+}
+.mb-card button:disabled { opacity: .6; cursor: default; }
+.mb-msg { margin: 0; min-height: 1.2em; font-size: 14px; color: var(--up, #ff5c7a); }
+.mb-note {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9998; max-width: 90vw;
+  padding: 10px 16px; border-radius: 12px; font-size: 14px; background: var(--card-solid, #12152a); border: 1px solid var(--line-strong, #262b4d);
+}
+.mb-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-3); }
+.mb-foot button { background: none; border: 1px solid var(--line-strong); color: var(--text-2); border-radius: 8px; padding: 2px 10px; font: inherit; cursor: pointer; }
+.mb-foot button:hover { color: var(--text-1); border-color: var(--brand); }
